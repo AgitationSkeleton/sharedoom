@@ -57,6 +57,7 @@ window.__t = {
   things: () => { const p = __shell.engine.mod._sharedoom_test_things() >> 2; return Array.from(__shell.engine.mod.HEAP32.subarray(p, p + 12)); },
   flag: (s, f) => ({ state: s[24 + 8 * f], carrier: s[25 + 8 * f], x: s[26 + 8 * f], y: s[27 + 8 * f], hx: s[28 + 8 * f], hy: s[29 + 8 * f], ret: s[30 + 8 * f],
                     athome: s[31 + 8 * f], things: s[62 + f] }),
+  hud: () => { const p = __shell.engine.mod._sharedoom_test_teamhud() >> 2; return Array.from(__shell.engine.mod.HEAP32.subarray(p, p + 5)); },
   waitFor: async (fn, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await __t.w(200); } return false; },
   async start(iwadId, map, rules, skill = 2) {
     const c = await import('/src/shell/catalog.js');
@@ -117,15 +118,18 @@ async () => {
   const me = () => { const g = t.gs(); return [g[16 + 4], g[16 + 5]]; };
   const d = (a, x, y) => Math.abs(a[0] - x) + Math.abs(a[1] - y);
   r.spawn = { red: d(me(), red.hx, red.hy), blue: d(me(), blue.hx, blue.hy) };
+  r.keys0 = t.hud();
   // take the blue flag
   r.warp1 = t.x('sharedoom_test_warp', 0, blue.hx, blue.hy);
   await t.w(300);
   s = t.ts(); r.taken = t.flag(s, 1);
+  r.keys1 = t.hud();
   r.things = t.things();
   // capture at the red base
   r.warp2 = t.x('sharedoom_test_warp', 0, red.hx, red.hy);
   await t.w(300);
   s = t.ts(); r.captured = { flag: t.flag(s, 1), caps: s[16], score: s[12] };
+  r.keys2 = t.hud();
   const b = __shell.engine.scoreboard();
   r.board = { ctf: b.ctf, scores: b.teamScores.slice(0, 2), caps: b.players[0].captures, flags: b.flags };
   // take it again, die: it drops where you fell, then goes home by itself
@@ -144,6 +148,27 @@ async () => {
 
 # Shareware Doom has no skull keys: its flags fall back to the keycards and still draw.
 # Plain deathmatch has no flag things.
+# LIMEWAR: Dwayne Go! swaps its bases (red where the lava is), Too Far's are each other's mirror
+# (all 14 starts count, not Doom's first 10); a blue player's face background is translated, and
+# the team scores are drawn in their colours.
+LIMEWAR_CTF = r"""
+async () => {
+  const t = __t, r = {};
+  const c = await import('/src/shell/catalog.js');
+  const R = await import('/src/shell/rules.js');
+  const ep = c.PWADS.find((p) => p.id === 'limewar').episodes[0];
+  for (const map of [3, 5]) {
+    await __shell.startGame(c.iwadById('freedm'), { ...ep, map }, 2, { rules: R.makeRules({ mode: 'ctf', bots: 0, capturelimit: 0, team: [1, 0, 1, 0] }) });
+    await t.waitFor(() => __shell.engine?.running && t.gs()[0] === 0 && t.gs()[5] > 5, 30000);
+    await t.w(800);
+    const s = t.ts();
+    r['map' + map] = { red: [t.flag(s, 0).hx, t.flag(s, 0).hy], blue: [t.flag(s, 1).hx, t.flag(s, 1).hy] };
+  }
+  r.hud = t.hud();
+  return r;
+}
+"""
+
 FLAGS_IWADS = r"""
 async () => {
   const t = __t, r = {};
@@ -295,10 +320,34 @@ def local_tests(page, only):
         check('a capture at the red base: 1 capture, team score 1, the flag home',
               r['captured']['caps'] == 1 and r['captured']['score'] == 1 and r['captured']['flag']['state'] == 0, r['captured'])
         check('scoreboard: CTF, red 1, both flags home', r['board']['ctf'] and r['board']['scores'] == [1, 0] and r['board']['flags'] == [0, 0], r['board'])
+        check('key boxes: every card before a flag is taken (deathmatch gives them all)', r['keys0'][:3] == [0, 1, 2], r['keys0'])
+        check('carrying the blue flag: the blue box shows its skull, the others their cards', r['keys1'][:3] == [3, 1, 2], r['keys1'])
+        check('after the capture: the cards again', r['keys2'][:3] == [0, 1, 2], r['keys2'])
         check('scoreboard tags the carrier', r['again']['state'] == 1 and r['carry'] == 2, (r['again'], r['carry']))
         check('the carrier dies: the flag drops, back home in 10 s',
               r['dropped']['state'] == 2 and 300 <= r['dropped']['ret'] <= 350, r['dropped'])
         check('a dropped flag goes home by itself', r['returned']['state'] == 0, r['returned'])
+        r = page.evaluate(LIMEWAR_CTF)
+        check('LIMEWAR Dwayne Go!: the bases swapped (red where the lava is, blue at the blue panels)',
+              r['map3'] == {'red': [1288, -1288], 'blue': [-1288, 1288]}, r['map3'])
+        check("LIMEWAR Too Far: the bases mirror each other (every start counts)",
+              r['map5'] == {'red': [-1024, -832], 'blue': [1024, 832]}, r['map5'])
+        check('a blue player: the red face background through the red-to-blue translation', r['hud'][3:] == [3, 1], r['hud'])
+        shot = os.path.join(ROOT, 'work', 'teams-hud.png')
+        page.locator('canvas').first.screenshot(path=shot)
+        from PIL import Image
+        im = Image.open(shot).convert('RGB')
+        w, h = im.size
+        blue = red = 0
+        for y in range(0, int(h * 0.08)):
+            for x in range(int(w * 0.75), w):
+                pr, pg, pb = im.getpixel((x, y))
+                if pb > 120 and pb > pr + 50:
+                    blue += 1
+                elif pr > 120 and pr > pb + 50:
+                    red += 1
+        os.remove(shot)
+        check("the team scores at the top right: BLUE in blue (not the font's red)", blue > 20, {'blue px': blue, 'red px': red})
         r = page.evaluate(FLAGS_IWADS)
         d = r['doom1']
         check('shareware Doom CTF (keycards for skull keys): both flags at their bases and drawn',
@@ -357,6 +406,26 @@ def local_tests(page, only):
         src = open(os.path.join(ROOT, 'src', 'shell', 'screens-choco.js'), encoding='utf-8').read()
         check('the Chocolate screens build no ShareDoom rules', 'rulesArgs' not in src and 'rules.js' not in src)
 
+
+
+def face_colour(page, name):
+    """The status bar face background's main colour (the face itself left out): the pixels of
+    the box behind the face that are not the face's skin tones."""
+    from PIL import Image
+    from collections import Counter
+    shot = os.path.join(ROOT, 'work', f'teams-face-{name}.png')
+    page.locator('canvas').first.screenshot(path=shot)
+    im = Image.open(shot).convert('RGB')
+    os.remove(shot)
+    w, h = im.size
+    x0, x1, y0 = int(w * 0.455), int(w * 0.545), int(h * 0.85)
+    c = Counter()
+    for y in range(y0, h):
+        for x in list(range(x0, x0 + max(2, (x1 - x0) // 8))) + list(range(x1 - max(2, (x1 - x0) // 8), x1)):
+            p = im.getpixel((x, y))
+            if max(p) > 30:
+                c[p] += 1
+    return c.most_common(1)[0][0] if c else None
 
 # ---- online ---------------------------------------------------------------------------------------
 def online_test(browser, verbose):
@@ -418,6 +487,9 @@ def online_test(browser, verbose):
             if same_snap(ts3, hs):
                 break
             time.sleep(0.25)
+        hf, tf = face_colour(host, 'host'), face_colour(third, 'third')
+        check('online: the face background in the team colour (host red; the blue dropper-in blue, not indigo)',
+              hf and tf and hf[0] > 1.6 * max(hf[1], hf[2]) and tf[2] > 1.6 * max(tf[0], tf[1]), {'host': hf, 'third': tf})
         check('online: the snapshot carries the rules, teams and flags', bool(ts3 and hs) and ts3[:24] == hs[:24] and flag_same(ts3[24:28], hs[24:28]),
               (ts3 and ts3[:28], hs and hs[:28]))
         check('online: the snapshot carries the flag things', ts3 and hs and ts3[62:64] == hs[62:64] and ts3[31] == hs[31] and ts3[39] == hs[39],

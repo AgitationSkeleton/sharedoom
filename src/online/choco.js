@@ -139,6 +139,16 @@ export class Relay {
  * relay). Several queries to one address share the answer.
  */
 export function queryServer(relay, addr, timeout = 2500) {
+  relay.inflight ??= new Map();
+  if (relay.inflight.has(addr)) return relay.inflight.get(addr);
+  const q = queryOnce(relay, addr, timeout);
+  relay.inflight.set(addr, q);
+  const forget = () => { if (relay.inflight.get(addr) === q) relay.inflight.delete(addr); };
+  q.then(forget, forget);
+  return q;
+}
+
+function queryOnce(relay, addr, timeout) {
   return new Promise((resolve, reject) => {
     const t0 = performance.now();
     const done = (fn, v) => {

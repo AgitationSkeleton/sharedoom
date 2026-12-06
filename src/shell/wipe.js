@@ -3,6 +3,8 @@
 // picture is frozen in an overlay while the next engine starts, then melts
 // away in Doom's 160 columns at 35 steps a second.
 
+const MAX_W = 640;
+
 export class Wipe {
   constructor(host) {
     this.canvas = document.createElement('canvas');
@@ -16,11 +18,14 @@ export class Wipe {
   /** Freeze `source` (the engine canvas) over the view. Returns false if there was nothing to freeze. */
   capture(source) {
     if (!source || !source.width) return false;
-    const c = this.canvas;
-    c.width = source.width;
-    c.height = source.height;
+    // At most MAX_W wide (the layer is stretched to the view by CSS): the picture is Doom's 320
+    // (Crispy's 640) columns anyway, and redrawing 160 strips of a phone's full-resolution canvas
+    // every frame, while the next engine starts, made the melt stutter on phones.
+    const c = this.canvas, k = Math.min(1, MAX_W / source.width);
+    c.width = Math.max(1, Math.round(source.width * k));
+    c.height = Math.max(1, Math.round(source.height * k));
     try {
-      this.ctx.drawImage(source, 0, 0);
+      this.ctx.drawImage(source, 0, 0, c.width, c.height);
     } catch { return false; }
     // an engine that has not drawn (or a cleared canvas) gives a black frame: melting that only
     // shows black columns over the backdrop, so there is nothing to freeze

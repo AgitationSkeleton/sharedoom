@@ -1369,6 +1369,7 @@ P_SetupLevel
     bodyqueslot = 0;
     deathmatch_p = deathmatchstarts;
 #ifdef __EMSCRIPTEN__
+    SD_CTFClearStarts(); // [sharedoom]
     SD_TeamsPreThings(); // [sharedoom] captures, the mutators' random numbers
 #endif
     if (crispy_mapformat.hexen)

@@ -4,9 +4,12 @@
 // Doom and Freedoom maps have no CTF things, so (as D64SS) the bases come
 // from the map's deathmatch starts: the two starts farthest apart (by
 // |dx|+|dy|) are the red and the blue base, and every other start belongs
-// to the nearer base, as that team's spawn spot. A map with fewer than two
-// deathmatch starts gets its player starts added. A per-map table (below)
-// can name the bases instead. Pickups lying on a base are moved aside.
+// to the nearer base, as that team's spawn spot. CTF keeps every start of
+// the map, up to 32 as D64SS (the game itself keeps Doom's first 10, which
+// on a symmetric map with more can leave the pair lopsided). A map with
+// fewer than two gets its player starts added. A per-map table (below)
+// swaps the bases where the map's colours say so. Pickups lying on a base
+// are moved aside.
 //
 // The flags are their own things (MT_SDREDFLAG, MT_SDBLUEFLAG, after every
 // other type) that look like the red and blue skull keys - demon skulls, as
@@ -52,8 +55,9 @@
 #include "sd_bots.h"
 #include "sd_rules.h"
 #include "sd_team.h"
+#include "w_wad.h"
 
-#define MAX_STARTS     10                 // deathmatchstarts[] (p_setup.c)
+#define MAX_STARTS     32                 // as D64SS's MAXDMSTARTS
 #define RETURNTICS     (10 * TICRATE)     // a dropped flag goes home (D64SS: 10 s)
 
 // what a flag mobj is (kept in its health)
@@ -67,8 +71,8 @@
 #define BOBZ           (3 * FRACUNIT)    // ... up and down by this ...
 #define BOBSHIFT       7                 // ... every 2^(13 - BOBSHIFT) = 64 tics
 
-extern mapthing_t deathmatchstarts[MAX_STARTS];
-extern mapthing_t *deathmatch_p;
+static mapthing_t starts[MAX_STARTS];     // the map's deathmatch starts (SD_CTFAddStart)
+static int nstarts;
 boolean G_CheckSpot(int playernum, mapthing_t *mthing);
 void P_SpawnPlayer(mapthing_t *mthing);
 
@@ -81,14 +85,13 @@ static boolean relink;                      // find the mobjs again (after a sna
 
 static const char *const flagname[2] = { "RED", "BLUE" };
 
-// Bases for maps whose starts make a poor pair: the map's lump and the red
-// and blue bases (map units). Empty: every map uses its farthest starts.
+// Maps whose farthest starts put red where the map's own colours say blue:
+// the WAD the map comes from and its lump; the bases change sides.
 static const struct
 {
-    const char *map;
-    short rx, ry, bx, by;
-} basetable[] = {
-    { NULL, 0, 0, 0, 0 }
+    const char *wad, *map;
+} swapped[] = {
+    { "limewar.wad", "MAP03" },     // Dwayne Go!: blue panels and carpet at the first base, lava at the other
 };
 
 //
@@ -233,21 +236,33 @@ static const char *MapLump(void)
     return name;
 }
 
-// the start nearest a spot
-static int NearestStart(int n, int x, int y)
+// does this map swap its bases?
+static boolean Swapped(void)
 {
-    int i, best = 0, bestd = -1;
+    const char *map = MapLump();
+    int lump = W_CheckNumForName(map), i;
 
-    for (i = 0; i < n; i++)
+    if (lump < 0)
+        return false;
+    for (i = 0; i < arrlen(swapped); i++)
     {
-        int d = abs(deathmatchstarts[i].x - x) + abs(deathmatchstarts[i].y - y);
-        if (bestd < 0 || d < bestd)
-        {
-            bestd = d;
-            best = i;
-        }
+        if (!strcmp(swapped[i].map, map) && !strcasecmp(W_WadNameForLump(lumpinfo[lump]), swapped[i].wad))
+            return true;
     }
-    return best;
+    return false;
+}
+
+// P_SpawnMapThing: a deathmatch start (every one, past the game's 10)
+void SD_CTFAddStart(const mapthing_t *mt)
+{
+    if (nstarts < MAX_STARTS)
+        starts[nstarts++] = *mt;
+}
+
+// P_SetupLevel: a new map
+void SD_CTFClearStarts(void)
+{
+    nstarts = 0;
 }
 
 // Move pickups off a base: 64 units aside, on the same floor with room to
@@ -297,14 +312,13 @@ void SD_CTFLevelSetup(void)
     FlagSprites();
 
     // too few deathmatch starts: the player starts join them
-    n = deathmatch_p - deathmatchstarts;
-    if (n < 2)
+    if (nstarts < 2)
     {
-        for (i = 0; i < MAXPLAYERS && deathmatch_p < &deathmatchstarts[MAX_STARTS]; i++)
+        for (i = 0; i < MAXPLAYERS && nstarts < MAX_STARTS; i++)
             if (playerstartsingame[i])
-                *deathmatch_p++ = playerstarts[i];
-        n = deathmatch_p - deathmatchstarts;
+                starts[nstarts++] = playerstarts[i];
     }
+    n = nstarts;
     if (n < 2)
     {
         sd_flags[0].carrier = sd_flags[1].carrier = -1;
@@ -312,29 +326,24 @@ void SD_CTFLevelSetup(void)
         return;     // nowhere to put two bases
     }
 
-    // the bases: the per-map table, else the two starts farthest apart
-    for (i = 0; basetable[i].map; i++)
-        if (!strcmp(basetable[i].map, MapLump()))
-            break;
-    if (basetable[i].map)
-    {
-        a = NearestStart(n, basetable[i].rx, basetable[i].ry);
-        b = NearestStart(n, basetable[i].bx, basetable[i].by);
-    }
-    if (!basetable[i].map || a == b)
-    {
-        for (i = 0; i < n; i++)
-            for (j = i + 1; j < n; j++)
+    // the bases: the two starts farthest apart (an override may swap them)
+    for (i = 0; i < n; i++)
+        for (j = i + 1; j < n; j++)
+        {
+            int d = abs(starts[i].x - starts[j].x) +
+                    abs(starts[i].y - starts[j].y);
+            if (d > best)
             {
-                int d = abs(deathmatchstarts[i].x - deathmatchstarts[j].x) +
-                        abs(deathmatchstarts[i].y - deathmatchstarts[j].y);
-                if (d > best)
-                {
-                    best = d;
-                    a = i;
-                    b = j;
-                }
+                best = d;
+                a = i;
+                b = j;
             }
+        }
+    if (Swapped())
+    {
+        i = a;
+        a = b;
+        b = i;
     }
 
     // every start joins the nearer base (ties: red)
@@ -342,15 +351,15 @@ void SD_CTFLevelSetup(void)
         starteam[i] = -1;
     for (i = 0; i < n; i++)
     {
-        fixed_t x = deathmatchstarts[i].x << FRACBITS, y = deathmatchstarts[i].y << FRACBITS;
-        fixed_t da = P_AproxDistance(x - (deathmatchstarts[a].x << FRACBITS), y - (deathmatchstarts[a].y << FRACBITS));
-        fixed_t db = P_AproxDistance(x - (deathmatchstarts[b].x << FRACBITS), y - (deathmatchstarts[b].y << FRACBITS));
+        fixed_t x = starts[i].x << FRACBITS, y = starts[i].y << FRACBITS;
+        fixed_t da = P_AproxDistance(x - (starts[a].x << FRACBITS), y - (starts[a].y << FRACBITS));
+        fixed_t db = P_AproxDistance(x - (starts[b].x << FRACBITS), y - (starts[b].y << FRACBITS));
         starteam[i] = (i == b || (i != a && db < da)) ? 1 : 0;
     }
 
     for (t = 0; t < 2; t++)
     {
-        mapthing_t *base = &deathmatchstarts[t ? b : a];
+        mapthing_t *base = &starts[t ? b : a];
         sd_flags[t].homex = base->x << FRACBITS;
         sd_flags[t].homey = base->y << FRACBITS;
         ClearBase(sd_flags[t].homex, sd_flags[t].homey);
@@ -361,7 +370,7 @@ void SD_CTFLevelSetup(void)
 // a free start of the player's own team
 boolean SD_CTFSpawn(int player)
 {
-    int i, j, n = deathmatch_p - deathmatchstarts, count = 0, mine[MAX_STARTS];
+    int i, j, n = nstarts, count = 0, mine[MAX_STARTS];
     int team = SD_Team(player);
 
     if (!SD_CTF())
@@ -374,10 +383,10 @@ boolean SD_CTFSpawn(int player)
     for (j = 0; j < 20; j++)
     {
         i = mine[P_Random() % count];
-        if (G_CheckSpot(player, &deathmatchstarts[i]))
+        if (G_CheckSpot(player, &starts[i]))
         {
-            deathmatchstarts[i].type = player + 1;
-            P_SpawnPlayer(&deathmatchstarts[i]);
+            starts[i].type = player + 1;
+            P_SpawnPlayer(&starts[i]);
             return true;
         }
     }

@@ -100,7 +100,7 @@ window.__t = {
   },
   async toMain() { if (__shell.state !== 'title') { __shell.quitToTitle(); await __t.until(() => __shell.state === 'title'); await __t.w(1200); } __shell.menu.reset(__shell.menu.stack[0]); },
   item: (label) => __shell.menu.items.find(it => it.label === label),
-  cards: () => [...document.querySelectorAll('#menu .scorecard')].map(c => c.textContent || c.querySelector('.rl1')?.dataset?.text || ''),
+  cards: () => [...document.querySelectorAll('#menu .scorerow')].map(c => c.textContent || c.querySelector('.rl1')?.dataset?.text || ''),
   async scoresScreen() {
     await __t.toMain();
     const i = __shell.menu.items.findIndex(it => it.label === 'High Scores');
@@ -113,7 +113,7 @@ window.__t = {
     __t.item('Game').set(game); __t.item('Table').set(table); __t.item('Period').set(period);
     await __t.until(() => s.state.rows !== null, 8000);
     await __t.w(300);
-    return { rows: s.state.rows.map(r => ({ ...r })), cards: document.querySelectorAll('#menu .scorecard').length };
+    return { rows: s.state.rows.map(r => ({ ...r })), cards: document.querySelectorAll('#menu .scorerow').length };
   },
 };
 """

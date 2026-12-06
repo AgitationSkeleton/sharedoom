@@ -625,6 +625,121 @@ static const int kex_masterlevels[] =
     21  // 21
 };
 
+#ifdef __EMSCRIPTEN__
+// [sharedoom] A PWAD map's own title, from its WAD's UMAPINFO (levelname =
+// "...") or MAPINFO (map MAP01 "..."; a "lookup" title is skipped): Crispy
+// reads neither, so a PWAD on FreeDM showed FreeDM's titles.
+static const char *MI_Token(const char **pp, char *tok, int max)
+{
+    const char *p = *pp;
+    int n = 0;
+
+    for (;;)
+    {
+        while (*p && (unsigned char) *p <= ' ')
+            p++;
+        if (p[0] == '/' && p[1] == '/')
+            while (*p && *p != '\n') p++;
+        else if (p[0] == '/' && p[1] == '*')
+        {
+            p += 2;
+            while (*p && !(p[0] == '*' && p[1] == '/')) p++;
+            if (*p) p += 2;
+        }
+        else if (*p == ';')
+            while (*p && *p != '\n') p++;
+        else
+            break;
+    }
+    if (!*p)
+        return NULL;
+    if (*p == '"')
+    {
+        tok[n++] = '"';
+        for (p++; *p && *p != '"'; p++)
+            if (n < max - 1) tok[n++] = *p;
+        if (*p) p++;
+    }
+    else if (*p == '{' || *p == '}' || *p == '=' || *p == ',')
+        tok[n++] = *p++;
+    else
+        while (*p && (unsigned char) *p > ' ' && *p != '{' && *p != '}' && *p != '=' && *p != '"' && *p != ',')
+        {
+            if (n < max - 1) tok[n++] = *p;
+            p++;
+        }
+    tok[n] = '\0';
+    *pp = p;
+    return tok;
+}
+
+static boolean MI_Find(const char *text, const char *map, boolean umapinfo, char *out, int max)
+{
+    char tok[128], name[128];
+    const char *p = text;
+
+    while (MI_Token(&p, tok, sizeof(tok)))
+    {
+        if (strcasecmp(tok, "map") || !MI_Token(&p, name, sizeof(name)) || strcasecmp(name, map))
+            continue;
+        if (!umapinfo)
+        {
+            // map MAP01 "Title"
+            if (MI_Token(&p, tok, sizeof(tok)) && tok[0] == '"' && tok[1])
+            {
+                M_StringCopy(out, tok + 1, max);
+                return true;
+            }
+            return false;
+        }
+        // map MAP01 { levelname = "Title" ... }
+        if (!MI_Token(&p, tok, sizeof(tok)) || tok[0] != '{')
+            return false;
+        while (MI_Token(&p, tok, sizeof(tok)) && tok[0] != '}')
+        {
+            if (!strcasecmp(tok, "levelname") && MI_Token(&p, tok, sizeof(tok)) && tok[0] == '='
+                && MI_Token(&p, tok, sizeof(tok)) && tok[0] == '"' && tok[1])
+            {
+                M_StringCopy(out, tok + 1, max);
+                return true;
+            }
+        }
+        return false;
+    }
+    return false;
+}
+
+static boolean SD_MapInfoTitle(const lumpinfo_t *map, char *out, int max)
+{
+    static const char *const lumps[2] = { "UMAPINFO", "MAPINFO" };
+    int k, i;
+
+    if (!map || W_IsIWADLump(map))
+        return false;
+    for (k = 0; k < 2; k++)
+    {
+        for (i = numlumps - 1; i >= 0; i--)
+        {
+            char *text;
+            boolean found;
+            int len;
+
+            if (lumpinfo[i]->wad_file != map->wad_file || strncasecmp(lumpinfo[i]->name, lumps[k], 8))
+                continue;
+            len = W_LumpLength(i);
+            text = malloc(len + 1);
+            W_ReadLump(i, text);
+            text[len] = '\0';
+            found = MI_Find(text, map->name, k == 0, out, max);
+            free(text);
+            if (found)
+                return true;
+        }
+    }
+    return false;
+}
+#endif
+
 void HU_Start(void)
 {
 
@@ -767,6 +882,20 @@ void HU_Start(void)
 
     // [crispy] display names of single special levels in Automap
     HU_SetSpecialLevelName(W_WadNameForLump(maplumpinfo), &s);
+
+#ifdef __EMSCRIPTEN__
+    // [sharedoom] a PWAD map's own title (its UMAPINFO or MAPINFO)
+    {
+        static char mititle[128];
+        char name[96];
+
+        if (SD_MapInfoTitle(maplumpinfo, name, sizeof(name)))
+        {
+            M_snprintf(mititle, sizeof(mititle), "%s: %s", maplumpinfo->name, name);
+            s = mititle;
+        }
+    }
+#endif
 
     // [crispy] explicitely display (episode and) map if the
     // map is from a PWAD or if the map title string has been dehacked
@@ -972,7 +1101,11 @@ void HU_Drawer(void)
 #ifdef __EMSCRIPTEN__
     else if (w_sdteams.len) // [sharedoom] team games: the team scores, top right
     {
+	// (always in the teams' colours, whatever the coloured-HUD-text option says)
+	const int coloredhud = crispy->coloredhud;
+	crispy->coloredhud |= COLOREDHUD_TEXT;
 	HUlib_drawTextLine(&w_sdteams, false);
+	crispy->coloredhud = coloredhud;
     }
 #endif
 

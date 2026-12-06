@@ -378,12 +378,16 @@ export class TouchControls {
 
     if (dead) {
       eng.touchAxes(0, 0, 0, 0);
+      this.weaponSelect = false;          // (a picker left open when you died: shut)
       this.drawButton(H.menu, 'menu');
       if (this.button(H.menu)) { this.hooks.onMenu(); return; }
-      // iOS: 96x96 respawn button (net games at y 90, single player at 80)
+      // iOS: 96x96 respawn button (net games at y 90, single player at 80). One object from frame
+      // to frame: button() knows a press by the hud that owns its touch, so a new object each
+      // frame never saw its press end and the tap did nothing.
       const net = st[21];
       const m = this.vm();
-      const btn = { x: this.vx(240) - 48 * m, y: this.vy(net ? 90 : 80), w: 96 * m, h: 96 * m };
+      const btn = (this.respawnBtn ??= { name: 'respawn' });
+      Object.assign(btn, { x: this.vx(240) - 48 * m, y: this.vy(net ? 90 : 80), w: 96 * m, h: 96 * m });
       this.drawButton(btn, 'respawn');
       if (this.button(btn)) eng.touchPress(1, 0);
       return;

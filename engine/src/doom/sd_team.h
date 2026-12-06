@@ -38,6 +38,7 @@ extern int sd_teamhits[2];              // tests: hits on teammates let through 
 void    SD_TeamColor(mobj_t *mo, int player);       // P_SpawnPlayer
 byte   *SD_TeamBlueTable(void);                     // R_DrawVisSprite (SD_MF_TEAMBLUE)
 int     SD_TeamFace(int player);                    // status bar face background
+byte   *SD_TeamFaceTranslation(int player);         // ... and its colour translation (NULL: none)
 void    SD_TeamFragsBox(player_t *pl, int *frags);  // status bar FRAGS: the team's score
 void    SD_TeamKeyBoxes(player_t *pl, int *boxes);  // status bar keys: the carried flag
 int     SD_TeamOnMap(player_t *viewer, int other);  // automap: -1 vanilla, -2 hide, else the team
@@ -65,6 +66,8 @@ extern sd_flag_t sd_flags[2];
 extern int       sd_captures[MAXPLAYERS];
 
 void    SD_CTFLevelSetup(void);                     // bases, team starts, the flags
+void    SD_CTFAddStart(const mapthing_t *mt);       // P_SpawnMapThing: a deathmatch start
+void    SD_CTFClearStarts(void);                    // P_SetupLevel: a new map
 boolean SD_CTFSpawn(int player);                    // G_DeathMatchSpawnPlayer: a team start
 boolean SD_CTFTouch(mobj_t *special, mobj_t *toucher); // P_TouchSpecialThing: handled?
 void    SD_CTFPlayerDied(player_t *pl);             // drop the flag

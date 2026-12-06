@@ -114,6 +114,33 @@ def main():
         turned = min(turned, 0x10000 - turned)
         check('turn input turns', turned > 1500, f'{turned} of 65536')
 
+        # Smooth turning: hold the turn input and read the drawn view's angle every frame. A turn
+        # that only moves on Doom's 35 tics a second leaves many frames where the view stands still
+        # (at 60 frames a second, about 4 in 10); drawn between tics, nearly every frame moves.
+        hx, hy, dx = (sx, sy, 70) if a.scheme == 0 else (*v(480 - 64, 276 - 64), 60)
+        touch('touchStart', [(1, (hx, hy))])
+        for i in range(1, 8):
+            touch('touchMove', [(1, (hx + dx * i / 7, hy))])
+            time.sleep(0.02)
+        time.sleep(0.4)
+        still = [0, 0] if a.scheme == 2 else page.evaluate("""(async () => { const m = __shell.engine.mod;
+          const view = () => { const p = m._sharedoom_view() >> 2; return Array.from(m.HEAP32.subarray(p, p + 5)); };
+          let last = view(), frames = 0, still = 0;
+          const t0 = performance.now();
+          while (performance.now() - t0 < 1500) {
+            await new Promise((r) => requestAnimationFrame(r));
+            const v = view();
+            if (v[4] === last[4]) continue;
+            frames++;
+            if (v[3] === last[3]) still++;
+            last = v;
+          }
+          return [frames, still]; })()""")
+        touch('touchEnd', [])
+        time.sleep(0.4)
+        check('turning is drawn smoothly (the view turns on nearly every frame)', a.scheme == 2 or (still[0] > 20 and still[1] <= still[0] * 0.15),
+              f'{still[1]} of {still[0]} frames without a turn')
+
         # fire: hold the fire button; pistol ammo goes down
         s0 = status()
         fx, fy = v(480 - 40, 276 - 64) if a.scheme == 0 else v(480 - 40, 40)
@@ -136,12 +163,41 @@ def main():
         tap(*v(24, 24))
         check('map button closes the automap', status()[1] == 0)
 
+        # dying with the weapon picker open, then the respawn button (iOS: 96x96 at y 80)
+        tap(*v(240, 280))
+        page.evaluate('__shell.engine.mod._sharedoom_test_damage(0, 0, 1000)')
+        time.sleep(0.8)
+        check('the player dies (test damage)', status()[5] == 1, status()[5])
+        check('the weapon picker shuts when you die', not page.evaluate('__shell.touch.weaponSelect'))
+        tap(*v(240, 80 + 48))
+        ok = False
+        for _ in range(30):
+            time.sleep(0.2)
+            if status()[5] == 0:
+                ok = True
+                break
+        check('the respawn button brings the player back', ok, status()[5])
+        time.sleep(1.5)
+
         # menu button pauses (scheme 0: top right; others: next to the map)
         mx, my = v(480 - 24, 24) if a.scheme == 0 else v(72, 24)
         tap(mx, my)
         time.sleep(0.3)
         check('menu button opens the pause menu', page.evaluate('__shell.state') == 'paused')
         shot('4-paused')
+        # Options > Touch > Move the controls (from the pause menu): the menu and its overlays get
+        # out of the way, and a finger on the screen reaches the editor's layer, not the menu
+        page.evaluate('__shell.editTouchLayout()')
+        time.sleep(0.4)
+        ed = page.evaluate("""(() => { const hit = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+          return { editing: !!__shell.touch.editing, menu: getComputedStyle(document.getElementById('menu')).visibility,
+                   hit: hit && (hit.className || hit.tagName) }; })()""")
+        check('moving the controls: the menu hides and touches reach the controls', ed['editing'] and ed['menu'] == 'hidden' and 'touch-layer' in str(ed['hit']), ed)
+        if a.shots:
+            page.screenshot(path=os.path.join(a.shots, 'touch-edit.png'))
+        page.evaluate('__shell.touch.closeEditor()')
+        time.sleep(0.3)
+        check('closing the editor brings the menu back', page.evaluate("getComputedStyle(document.getElementById('menu')).visibility") == 'visible')
         check('no page errors', not errors, errors[0][:300] if errors else '')
         b.close()
     srv.shutdown()

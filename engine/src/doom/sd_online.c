@@ -40,8 +40,11 @@
 // * A member plays the host's tics on its own steady clock, a tic or two
 //   behind what has arrived, so a connection's jitter does not show as
 //   stutter; the camera's smoothing follows that clock (I_FracTicHook). It
-//   draws its own turning at once: the turns it has sent that the host has
-//   not used yet (the count in each tic) go on top of the view angle.
+//   draws its own moves at once: for each frame, the ticcmds it has sent that
+//   the host has not used yet (the count in each tic says which) are run on
+//   its own player, for movement only (no pickups, lines or sounds), the
+//   frame is drawn, and everything is put back exactly as it was, links and
+//   all (SD_PredictBegin/End), so the game itself never sees it.
 //
 // Packets (all integers little endian):
 //   'H' hello  node -> host  [nlocal][joining][wad sha1 x20][deh sha1 x20][nonce u32]
@@ -135,6 +138,7 @@ typedef struct
     int head, len;
     ticcmd_t last;
     unsigned taken;     // ticcmds used (or dropped) since the node's hello
+    int minlen, pops;   // the fewest waiting over the last second (QPop)
 } cmdq_t;
 
 typedef struct
@@ -188,11 +192,19 @@ static int playms = -1, stallms = -100000, calmms;
 #define PLAY_CATCHUP  TICRATE    // more than this in hand: run them at once
 #define PLAY_MAXHAND  8.0
 
-// own turning ahead of the host (SD_OnlineTurnAhead): the angleturn of the
-// keyboard player's last 256 ticcmds sent, and the host's count of them used
-static short sentturn[256];
+// own moves ahead of the host (SD_PredictBegin): the keyboard player's last
+// 256 ticcmds sent, and the host's count of them used
+static ticcmd_t sentcmd[256];
 static unsigned sentcount;
 static int usedcount = -1;       // from the last tic run; -1 unknown
+boolean sd_predicting;           // running predicted moves: no pickups, lines, sounds
+static boolean predicted;        // this frame's player is predicted
+static int predframes;
+static mobj_t pred_mo;
+static player_t pred_pl;
+static localview_t pred_lv;
+static int pred_prnd;
+extern int prndindex;
 
 // chat input line for split views (sd_split.c)
 char sd_chatline[80];
@@ -501,8 +513,35 @@ static ticcmd_t QTake(cmdq_t *q)
     return c;
 }
 
+// Merge the next waiting ticcmd into c: turns add up, presses are kept, the
+// newer movement wins (one move is lost).
+static void QMerge(cmdq_t *q, ticcmd_t *c)
+{
+    ticcmd_t d = QTake(q);
+
+    c->angleturn += d.angleturn;
+    c->lookdir += d.lookdir;
+    c->forwardmove = d.forwardmove;
+    c->sidemove = d.sidemove;
+    if (d.buttons & BT_CHANGE)
+    {
+        c->buttons = (c->buttons & ~(BT_CHANGE | BT_WEAPONMASK)) | (d.buttons & (BT_CHANGE | BT_WEAPONMASK));
+    }
+    c->buttons |= d.buttons & (BT_ATTACK | BT_USE);
+    if (d.lookfly)
+        c->lookfly = d.lookfly;
+    if (d.arti)
+        c->arti = d.arti;
+}
+
 // The next ticcmd of a member's player. Late: keep moving as before, but no
-// turn and no new presses. Queued up: merge, so turns are never lost.
+// turn and no new presses. A few waiting are a cushion against the
+// connection's jitter; a cushion that has not been used for a second shrinks
+// by one (a merge), so it stays as small as the connection allows. Merges
+// are rare on purpose: each makes the member's own drawn moves (which assume
+// one tic per ticcmd) jump back a step. Far behind (a hidden page): down to
+// two at once.
+#define QCUSHION_MAX 12
 static ticcmd_t QPop(cmdq_t *q)
 {
     ticcmd_t c;
@@ -518,22 +557,18 @@ static ticcmd_t QPop(cmdq_t *q)
         return c;
     }
     c = QTake(q);
-    while (q->len > 1)      // (more waiting is only delay: the member sees its moves later)
+    if (q->len > QCUSHION_MAX)
     {
-        ticcmd_t d = QTake(q);
-        c.angleturn += d.angleturn;
-        c.lookdir += d.lookdir;
-        c.forwardmove = d.forwardmove;
-        c.sidemove = d.sidemove;
-        if (d.buttons & BT_CHANGE)
-        {
-            c.buttons = (c.buttons & ~(BT_CHANGE | BT_WEAPONMASK)) | (d.buttons & (BT_CHANGE | BT_WEAPONMASK));
-        }
-        c.buttons |= d.buttons & (BT_ATTACK | BT_USE);
-        if (d.lookfly)
-            c.lookfly = d.lookfly;
-        if (d.arti)
-            c.arti = d.arti;
+        while (q->len > 2)
+            QMerge(q, &c);
+    }
+    if (q->pops == 0 || q->len < q->minlen)
+        q->minlen = q->len;
+    if (++q->pops >= TICRATE)
+    {
+        if (q->minlen >= 2 && q->len >= 1)
+            QMerge(q, &c);
+        q->pops = 0;
     }
     q->last = c;
     return c;
@@ -1312,7 +1347,7 @@ static void SendCmds(int now)
     for (i = 0; i < k; i++)
     {
         BuildLocal(mine);
-        sentturn[sentcount++ & 255] = mine[0].angleturn;
+        sentcmd[sentcount++ & 255] = mine[0];
         memcpy(pkt + len, mine, sd_local.count * CMDSIZE);
         len += sd_local.count * CMDSIZE;
     }
@@ -1328,6 +1363,7 @@ static void Resync(void)
     nonce++;
     hellotime = -1000;
     sentcount = 0;          // (the host counts again from our new hello)
+    predicted = false;
     usedcount = -1;
     playms = -1;
     free(snap);
@@ -1357,8 +1393,10 @@ static int ClientRunTics(int max)
         {
             // Tics went missing (the connection dropped a moment) or the state differs from the
             // host's: ask for a fresh snapshot and wait for it, as a drop-in joiner does.
+            char why[64];
             desyncs++;
-            NET_WEB_Event("desync", m->tic > gametic ? "gap" : "hash");
+            M_snprintf(why, sizeof(why), "%s tic %d at %d, %d waiting", m->tic > gametic ? "gap" : "hash", m->tic, gametic, ticq_len);
+            NET_WEB_Event("desync", why);
             lastdesync = gametic;
             if (ticsrun - lastresync >= RESYNC_GAP || m->tic > gametic)
             {
@@ -1816,7 +1854,8 @@ SD_EXPORT void sharedoom_chat_line(int on, const char *text)
 // [0] online [1] host [2] started [3] joining [4] game tic [5] tics run
 // [6] desyncs [7] last snapshot bytes [8] tics queued [9] slot kinds
 // (2 bits each, 0 empty 1 human 2 bot) [10] local players
-// [11..14] host: ticcmds queued per slot [15] member: tics kept in hand x100
+// [11..14] host: ticcmds queued per slot; member: [11] own ticcmds ahead of the host
+// [13] frames drawn predicted [15] member: tics kept in hand x100
 SD_EXPORT int *sharedoom_online_status(void)
 {
     static int st[16];
@@ -1839,6 +1878,12 @@ SD_EXPORT int *sharedoom_online_status(void)
             st[11 + s] = netnodes[simpeer[s] & 255].q[simlocal[s] & 3].len;
     }
     st[10] = sd_local.count;
+    if (!is_host)
+    {
+        st[11] = usedcount < 0 ? -1 : (int) ((sentcount - (unsigned) usedcount) & 255);
+        st[12] = 0;
+        st[13] = predframes;
+    }
     st[15] = (int) (playtarget * 100);
     return st;
 }
@@ -1868,7 +1913,7 @@ angle_t SD_OnlineTurnAhead(const player_t *player)
         || player->playerstate != PST_LIVE || !player->mo || player->mo->reactiontime)
         return 0;
     a = localview.angle;
-    if (!is_host && usedcount >= 0)
+    if (!is_host && usedcount >= 0 && !predicted)
     {
         n = (sentcount - (unsigned) usedcount) & 255;
         if (n > sentcount)
@@ -1876,11 +1921,123 @@ angle_t SD_OnlineTurnAhead(const player_t *player)
         if (n < 200)
         {
             for (i = 1; i <= n; i++)
-                sum += sentturn[(sentcount - i) & 255];
+                sum += sentcmd[(sentcount - i) & 255].angleturn;
             a += (angle_t) sum << 16;
         }
     }
     return a;
+}
+
+// ---- own moves ahead of the host ---------------------------------------------
+
+void P_MovePlayer(player_t *player);
+void P_CalcHeight(player_t *player);
+void P_XYMovement(mobj_t *mo);
+void P_ZMovement(mobj_t *mo);
+
+// One tic of a player's own movement, as P_PlayerThink and P_MobjThinker do it.
+static void PredictTic(player_t *pl, const ticcmd_t *cmd)
+{
+    mobj_t *mo = pl->mo;
+
+    pl->cmd = *cmd;
+    if (pl->cheats & CF_NOCLIP)
+        mo->flags |= MF_NOCLIP;
+    else
+        mo->flags &= ~MF_NOCLIP;
+    P_MovePlayer(pl);
+    P_CalcHeight(pl);
+    if (mo->momx || mo->momy)
+        P_XYMovement(mo);
+    if (mo->z != mo->floorz || mo->momz)
+        P_ZMovement(mo);
+}
+
+// Before a frame is drawn: this member's player where its own ticcmds the
+// host has not used yet will take it. Its old position is where the last but
+// one of them takes it, so the camera moves smoothly on this page's own clock.
+void SD_PredictBegin(void)
+{
+    player_t *pl = &players[consoleplayer];
+    mobj_t *mo = pl->mo;
+    unsigned n, i;
+
+    predicted = false;
+    if (!sd_online || is_host || !started || joining || usedcount < 0 || gamestate != GS_LEVEL
+        || demoplayback || !playeringame[consoleplayer] || pl->playerstate != PST_LIVE || !mo
+        || mo->reactiontime || sd_isbot[consoleplayer])
+        return;
+    n = (sentcount - (unsigned) usedcount) & 255;
+    if (n == 0 || n > sentcount || n > 70)
+        return;
+    pred_mo = *mo;
+    pred_pl = *pl;
+    pred_lv = localview;
+    pred_prnd = prndindex;
+    sd_predicting = true;
+    for (i = n; i > 0; i--)
+    {
+        if (i == 1)
+        {
+            mo->oldx = mo->x;
+            mo->oldy = mo->y;
+            mo->oldz = mo->z;
+            mo->oldangle = mo->angle;
+            pl->oldviewz = pl->viewz;
+            pl->oldlookdir = pl->lookdir;
+        }
+        PredictTic(pl, &sentcmd[(sentcount - i) & 255]);
+    }
+    sd_predicting = false;
+    predframes++;
+    localview = pred_lv;        // (P_MovePlayer's fast-polling bookkeeping: not ours to keep)
+    mo->interp = true;
+    predicted = true;
+}
+
+// After the frame: everything back as the game left it. The player's thing
+// goes back into its sector's and block's lists exactly where it was, since
+// the order of those lists is part of the lockstep.
+void SD_PredictEnd(void)
+{
+    player_t *pl = &players[consoleplayer];
+    mobj_t *mo = pl->mo;
+
+    if (!predicted)
+        return;
+    predicted = false;
+    P_UnsetThingPosition(mo);
+    *mo = pred_mo;
+    if (!(mo->flags & MF_NOSECTOR))
+    {
+        if (mo->snext)
+            mo->snext->sprev = mo;
+        if (mo->sprev)
+            mo->sprev->snext = mo;
+        else
+            mo->subsector->sector->thinglist = mo;
+    }
+    if (!(mo->flags & MF_NOBLOCKMAP))
+    {
+        int bx = (mo->x - bmaporgx) >> MAPBLOCKSHIFT;
+        int by = (mo->y - bmaporgy) >> MAPBLOCKSHIFT;
+
+        if (mo->bnext)
+            mo->bnext->bprev = mo;
+        if (mo->bprev)
+            mo->bprev->bnext = mo;
+        else if (bx >= 0 && bx < bmapwidth && by >= 0 && by < bmapheight)
+            blocklinks[by * bmapwidth + bx] = mo;
+    }
+    *pl = pred_pl;
+    prndindex = pred_prnd;
+}
+
+// Is this player drawn where its own moves will take it (the camera follows
+// this page's clock then: I_GetFracRealTime)?
+boolean SD_Predicted(const player_t *player)
+{
+    return predicted && player == &players[consoleplayer];
 }
 
 boolean SD_OnlineStarted(void)

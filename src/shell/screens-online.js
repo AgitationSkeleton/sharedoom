@@ -466,6 +466,7 @@ export function onlineScreens(app, S) {
   ui.leave = () => {
     session.end();
     net.leave();
+    showAddress(null);
     dropTemporary();
     ui.customOk = null;
     ui.status = '';
@@ -476,6 +477,18 @@ export function onlineScreens(app, S) {
     if (startProblem(net.room)) return;
     net.start();
   };
+
+  // The address bar shows the room's link (?join=CODE) while this page is in a room, so the
+  // address itself can be shared; gone again when it leaves. Not in the apps (no address bar).
+  function showAddress(code) {
+    if (!/^https?:$/.test(location.protocol) || window.Capacitor?.isNativePlatform?.() || window.sharedoomApp) return;
+    const params = new URLSearchParams(location.search);
+    if (code) params.set('join', code);
+    else params.delete('join');
+    const q = params.toString();
+    const want = location.pathname + (q ? '?' + q : '') + location.hash;
+    if (want !== location.pathname + location.search + location.hash) history.replaceState(history.state, '', want);
+  }
 
   ui.inviteLink = () => {
     const u = new URL(location.href);
@@ -504,7 +517,8 @@ export function onlineScreens(app, S) {
   ui.fromLink = () => {
     const code = cleanCode(PARAMS.get('join'));
     if (!code) return;
-    // (gone from the address, so that reloading later does not join again)
+    // (gone from the address until the room lets us in: showAddress puts it back then, and a
+    // refused join leaves a clean address)
     const params = new URLSearchParams(location.search);
     params.delete('join');
     history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params : '') + location.hash);
@@ -516,6 +530,7 @@ export function onlineScreens(app, S) {
   // ---- the room --------------------------------------------------------------------------------
   function roomChanged(room) {
     if (!room) return;
+    showAddress(room.code);
     // members who came or went (the room's joined/left messages may say so too)
     const ids = new Map(room.members.map((m) => [m.id, m.name]));
     if (ui.knownCode === room.code) {
@@ -532,6 +547,7 @@ export function onlineScreens(app, S) {
   }
 
   function roomClosed(reason) {
+    showAddress(null);
     session.end();
     dropTemporary();
     ui.customOk = null;

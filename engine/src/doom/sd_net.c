@@ -64,6 +64,23 @@ EMSCRIPTEN_KEEPALIVE int *sharedoom_net_status(void)
     return status;
 }
 
+// What the last frame drew (tests and diagnostics: input delay): the view's x,
+// y, z (fixed point) and angle, and the frames drawn.
+static int view[5];
+EMSCRIPTEN_KEEPALIVE int *sharedoom_view(void)
+{
+    extern fixed_t viewx, viewy, viewz;
+    extern angle_t viewangle;
+    extern int sd_framesdrawn;
+
+    view[0] = viewx;
+    view[1] = viewy;
+    view[2] = viewz;
+    view[3] = (int) viewangle;
+    view[4] = sd_framesdrawn;
+    return view;
+}
+
 // Leave the netgame without waiting (Quit Game in the shell): the server and
 // the other players hear it at once instead of timing us out.
 // One player's mobj in full (tests and diagnostics): x, y, z, angle, momx, momy, momz,

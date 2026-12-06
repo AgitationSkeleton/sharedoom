@@ -19,9 +19,15 @@ void SD_OnlineSettings(void);      // end of LoadGameSettings: slots, players
 struct player_s;
 unsigned SD_OnlineTurnAhead(const struct player_s *player);   // R_SetupFrame: angle_t
 
+extern boolean sd_predicting;      // own moves run for a frame: no pickups, lines, sounds
+void SD_PredictBegin(void);        // around D_Display: own moves ahead of the host
+void SD_PredictEnd(void);
+boolean SD_Predicted(const struct player_s *player);
+
 #else
 
 #define sd_online false
+#define sd_predicting false
 
 #endif
 

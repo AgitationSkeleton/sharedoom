@@ -927,8 +927,16 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
     cmd->forwardmove += forward;
     cmd->sidemove += side;
 
-    SD_ApplyTouch(cmd); // [sharedoom] touch sticks, fire, use, weapon select
-    SD_ApplyPad(cmd); // [sharedoom] this player's gamepad
+    {
+        const short before = cmd->angleturn;
+
+        SD_ApplyTouch(cmd); // [sharedoom] touch sticks, fire, use, weapon select
+        SD_ApplyPad(cmd); // [sharedoom] this player's gamepad
+        // [sharedoom] their turning is drawn smoothly between tics too, as the keys' is
+        // (localview: else a touch stick or a pad turns the view in 35 steps a second)
+        localview.ticangleturn += crispy->fliplevels ? (short) (before - cmd->angleturn)
+                                                     : (short) (cmd->angleturn - before);
+    }
 
     // [crispy]
     localview.angle = 0;

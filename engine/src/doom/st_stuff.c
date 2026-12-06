@@ -49,6 +49,7 @@
 #include "sd_team.h" // [sharedoom] team games
 #ifndef __EMSCRIPTEN__
 #define SD_TeamFace(p) (p)
+#define SD_TeamFaceTranslation(p) NULL
 #endif
 void ST_createWidgets(void);
 #endif
@@ -468,7 +469,11 @@ void ST_refreshBackground(boolean force)
 
 	// [crispy] killough 3/7/98: make face background change with displayplayer
 	if (netgame)
+	{
+	    dp_translation = SD_TeamFaceTranslation(displayplayer); // [sharedoom] blue
 	    V_DrawPatch(ST_FX, 0, faceback[SD_TeamFace(displayplayer)] /* [sharedoom] the team colour */);
+	    dp_translation = NULL;
+	}
 
         V_RestoreBuffer();
 
@@ -1960,7 +1965,11 @@ void ST_drawWidgets(boolean refresh)
     if (st_crispyhud && (screenblocks % 3 == 0))
     {
 		if (netgame)
+		{
+		dp_translation = SD_TeamFaceTranslation(displayplayer); // [sharedoom] blue
 		V_DrawPatch(ST_FX, ST_Y + 1, faceback[SD_TeamFace(displayplayer)] /* [sharedoom] the team colour */);
+		dp_translation = NULL;
+		}
 		else
 		V_CopyRect(ST_FX + WIDESCREENDELTA, 1, st_backing_screen, SHORT(faceback[0]->width), ST_HEIGHT - 1, ST_FX + WIDESCREENDELTA, ST_Y + 1);
     }

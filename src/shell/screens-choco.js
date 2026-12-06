@@ -19,6 +19,7 @@ import {
 
 const CFG_KEY = 'sharedoom.choco';
 const ADDR_KEY = 'sharedoom.chocoAddrs';
+const REQUERY_MS = 5000;        // a server answered this recently is not asked again on a refresh
 const MODES = [['coop', 'Co-op'], ['dm', 'Deathmatch'], ['altdeath', 'AltDeath']];
 const MODE_NAME = Object.fromEntries(MODES);
 const FLAGS = [['nomonsters', 'No monsters'], ['fast', 'Fast monsters'], ['respawn', 'Respawn monsters'], ['avg', 'AVG (20 min)'], ['oldsync', 'Old sync']];
@@ -49,6 +50,7 @@ export function chocoScreens(app, S, { back }) {
     list: null,          // the relay's servers (null: loading)
     error: '',
     rows: new Map(),     // addr -> our query result { info, ping, error }
+    asked: new Map(),    // addr -> when we last asked it
     extra: loadJson(ADDR_KEY, []).filter(validAddr).slice(0, 12),
     addr: '',
     status: '',
@@ -91,8 +93,17 @@ export function chocoScreens(app, S, { back }) {
     rerender();
     let relay;
     try { relay = await listRelay(); } catch (e) { st.error = 'Relay not reachable.'; rerender(); return; }
-    const addrs = new Set([...st.list.map((s) => s.addr), ...st.extra, PIN.addr]);
+    // Each server once: the pinned one (or one added by hand) is often in the list already under
+    // its IP (the relay names it as the entry's alias), and two queries to one server under two
+    // names were one answer short. And not again within a few seconds of the last answer, so
+    // refreshing quickly does not flood a server.
+    const known = new Set(st.list.flatMap((s) => [s.addr, s.alias].filter(Boolean)));
+    const addrs = new Set(st.list.map((s) => s.addr));
+    for (const a of [...st.extra, PIN.addr]) if (!known.has(a)) addrs.add(a);
+    const now = performance.now();
     for (const addr of addrs) {
+      if (st.rows.has(addr) && now - (st.asked.get(addr) || -1e9) < REQUERY_MS) continue;
+      st.asked.set(addr, now);
       queryServer(relay, addr).then((r) => { st.rows.set(addr, r); }, (e) => {
         st.rows.set(addr, { error: e.message === 'denied' ? 'Not allowed by relay' : 'No answer' });
       }).then(rerenderSoon);

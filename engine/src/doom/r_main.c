@@ -37,6 +37,7 @@
 #include "p_local.h" // [crispy] MLOOKUNIT
 #include "r_local.h"
 #include "sd_online.h" // [sharedoom] SD_OnlineTurnAhead
+#include "i_timer.h" // [sharedoom] I_GetFracRealTime
 #include "r_sky.h"
 #include "st_stuff.h" // [crispy] ST_refreshBackground()
 #include "a11y.h" // [crispy] A11Y
@@ -1035,6 +1036,8 @@ static inline boolean CheckLocalView(const player_t *player)
 //
 // R_SetupFrame
 //
+int sd_framesdrawn; // [sharedoom] sd_net.c
+
 void R_SetupFrame (player_t* player)
 {		
     int		i;
@@ -1042,6 +1045,7 @@ void R_SetupFrame (player_t* player)
     int		pitch;
     
     viewplayer = player;
+    sd_framesdrawn++; // [sharedoom]
 
     // [AM] Interpolate the player camera if the feature is enabled.
     if (crispy->uncapped &&
@@ -1055,6 +1059,12 @@ void R_SetupFrame (player_t* player)
         leveltime > oldleveltime)
     {
         const boolean use_localview = CheckLocalView(player);
+#ifdef __EMSCRIPTEN__
+        // [sharedoom] online, own moves ahead of the host: this page's clock
+        const fixed_t gamefrac = fractionaltic;
+        if (SD_Predicted(player))
+            fractionaltic = I_GetFracRealTime();
+#endif
 
         // Interpolate player camera from their old position to their current one.
         viewx = LerpFixed(player->mo->oldx, player->mo->x);
@@ -1080,6 +1090,9 @@ void R_SetupFrame (player_t* player)
 
         pitch = LerpInt(player->oldlookdir, player->lookdir) / MLOOKUNIT
                 + LerpFixed(player->oldrecoilpitch, player->recoilpitch);
+#ifdef __EMSCRIPTEN__
+        fractionaltic = gamefrac; // [sharedoom]
+#endif
     }
     else
     {

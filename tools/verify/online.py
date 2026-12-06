@@ -219,6 +219,9 @@ def main():
             ok(wait(joiner, '__shell.online.room && __shell.online.room.members.length === 2 && __shell.onlineUI.inLobby()'),
                'the second page joins by code')
             ok(wait(host, '__shell.online.room.members.length === 2'), 'the host sees them')
+            ok(joiner.evaluate(f'new URLSearchParams(location.search).get("join") === "{code}"')
+               and host.evaluate(f'new URLSearchParams(location.search).get("join") === "{code}"'),
+               "the address bar shows the room's link on both pages: " + joiner.evaluate('location.search'))
             joiner.evaluate('__shell.online.chat("hello lobby")')
             ok(wait(host, '__shell.onlineUI.chat.some((e) => /hello lobby/.test(e.text || ""))', 5000), 'lobby chat: the joiner says hello, the host reads it')
             host.evaluate('__shell.online.chat("hi back")')
@@ -398,6 +401,7 @@ def main():
             ok(wait(host, '__shell.online.room.members.some((m) => m.name && !m.playing && !m.host)', 10000), 'it stays in the room, out of the game')
             ok(wait(joiner, players_in(2), 10000), 'the others play on')
             odd.evaluate('__shell.onlineUI.leave()')
+            ok(wait(odd, '!new URLSearchParams(location.search).has("join")', 5000), 'leaving the room takes the link out of the address')
 
             # ---- 8. commercial IWAD: refused without it ------------------------------------------
             IW = 'ef' * 20

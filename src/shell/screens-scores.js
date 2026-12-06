@@ -1,8 +1,9 @@
-// Main menu > High Scores: the master server's lists (server/src/scores.js) in Find Game's look.
+// Main menu > High Scores: the master server's lists (server/src/scores.js), one line a score:
 //
-//   [TITLEPIC]  VIO                                     0:42
-//               E1M1 Hangar - Doom Shareware            PAR 0:30
-//               K 100%  I 80%  S 50%  HMP               3 DEC
+//    1. [face] VIO     E1M1 Hangar - Doom Shareware   K100 I80 S50 HMP   0:42  PAR 0:30   3 DEC
+//
+// The face is the game's own status bar face (Doom's or Freedoom's). A narrow screen puts the
+// map on a second line. Ranks are places in the whole table (a search keeps them).
 //
 // Tables: Levels, Ultra Nightmare, Deathmatch (wins, losses, K:D). Weekly or All Time, one game
 // or all, and a search on names and maps.
@@ -88,62 +89,55 @@ export function scoresScreen(app) {
           id: 'rooms', items: [
             ...(st.rows === null ? [{ type: 'para', text: st.error || 'Loading...', color: st.error ? 'red' : 'gray', center: true }] : []),
             ...(st.rows && !list.length ? [{ type: 'para', text: st.rows.length ? 'Nothing matches.' : 'No scores yet.', color: 'gray', center: true }] : []),
-            ...list.map((r, i) => (st.table === 'dm' ? dmRow(r, i) : levelRow(r))),
+            ...list.map((r) => (st.table === 'dm' ? dmRow(r, st.rows.indexOf(r)) : levelRow(r, st.rows.indexOf(r)))),
           ],
         },
       ];
     },
   };
 
-  const card = (sel, iwad, S, lines, side) => {
+  // One score: rank, face, name, then the cells (each [node, cls]); a narrow screen wraps the
+  // map onto a second line.
+  const line = (sel, iwad, rank, txt, name, cells) => {
     const el = document.createElement('div');
-    el.className = 'roomcard scorecard' + (sel ? ' sel' : '');
-    const box = document.createElement('div');
-    box.className = 'thumb';
-    const pic = iwad && assets.picture(stockIwad({ iwad }), 'TITLEPIC');
-    if (pic) { const c = clone(pic); c.style.width = '100%'; c.style.height = '100%'; box.append(c); }
-    const mid = document.createElement('div');
-    mid.className = 'rtext';
-    lines.forEach((node, i) => { const d = document.createElement('div'); d.className = 'rl' + (i + 1); d.append(node); mid.append(d); });
-    const sideEl = document.createElement('div');
-    sideEl.className = 'rside';
-    for (const node of side) { const d = document.createElement('div'); d.className = 'rcount'; d.append(node); sideEl.append(d); }
-    el.append(box, mid, sideEl);
+    el.className = 'scorerow' + (st.table === 'dm' ? ' dm' : '') + (sel ? ' sel' : '');
+    const add = (node, cls) => { const d = document.createElement('div'); d.className = cls; if (node) d.append(node); el.append(d); return d; };
+    add(txt(`${rank + 1}.`, rank === 0 ? 'gold' : rank < 3 ? 'white' : 'gray'), 'srank');
+    const face = assets.picture(stockIwad({ iwad }), 'STFST01');
+    const f = add(null, 'sface');
+    if (face) f.append(clone(face));
+    add(name, 'sname');
+    for (const [node, cls] of cells) add(node, cls);
     return el;
   };
 
-  function levelRow(r) {
+  function levelRow(r, rank) {
     return {
       type: 'custom', cls: 'room-row', score: r.id, run: () => {},
       render: ({ t, S, sel }) => {
         const txt = (s, color) => clone(t.smallText(String(s).toUpperCase(), { color }), S);
         const late = r.par && r.time > r.par * 35;
-        return card(sel, r.iwad, S, [
-          txt(r.name, sel ? 'white' : null),
-          txt(`${mapLabel(r.iwad, r.map)} - ${iwadInfo(r.iwad)?.title || r.iwad}`, 'gold'),
-          txt(`K ${r.kills}%  I ${r.items}%  S ${r.secrets}%  ${st.table === 'un' ? 'UN' : SKILL[r.skill] || ''}`, 'gray'),
-        ], [
-          txt(clock(r.time), late ? 'white' : 'green'),
-          txt(r.par ? `Par ${clock(r.par * 35)}` : 'No par', 'gray'),
-          txt(day(r.t), 'gray'),
+        return line(sel, r.iwad, rank, txt, txt(r.name, sel ? 'white' : null), [
+          [txt(`${mapLabel(r.iwad, r.map)} - ${iwadInfo(r.iwad)?.title || r.iwad}`, 'gold'), 'smap'],
+          [txt(`K${r.kills} I${r.items} S${r.secrets} ${st.table === 'un' ? 'UN' : SKILL[r.skill] || ''}`, 'gray'), 'sstat'],
+          [txt(clock(r.time), late ? 'white' : 'green'), 'stime'],
+          [txt(r.par ? `Par ${clock(r.par * 35)}` : '', 'gray'), 'spar'],
+          [txt(day(r.t), 'gray'), 'sday'],
         ]);
       },
     };
   }
 
-  function dmRow(r, i) {
+  function dmRow(r, rank) {
     return {
       type: 'custom', cls: 'room-row', score: r.name, run: () => {},
       render: ({ t, S, sel }) => {
         const txt = (s, color) => clone(t.smallText(String(s).toUpperCase(), { color }), S);
-        return card(sel, st.game || 'freedm', S, [
-          txt(r.name, sel ? 'white' : null),
-          txt(`${r.wins} W  ${r.losses} L`, 'gold'),
-          txt(`${r.frags} frags  ${r.deaths} deaths`, 'gray'),
-        ], [
-          txt(`#${i + 1}`, i === 0 ? 'gold' : 'white'),
-          txt(`K:D ${Number(r.kd).toFixed(2)}`, 'green'),
-          txt(`${r.games} games`, 'gray'),
+        return line(sel, st.game || 'freedm', rank, txt, txt(r.name, sel ? 'white' : null), [
+          [txt(`${r.wins}W ${r.losses}L`, 'gold'), 'smap'],
+          [txt(`${r.frags} frags ${r.deaths} deaths`, 'gray'), 'sstat'],
+          [txt(`K:D ${Number(r.kd).toFixed(2)}`, 'green'), 'stime'],
+          [txt(`${r.games} games`, 'gray'), 'sday'],
         ]);
       },
     };

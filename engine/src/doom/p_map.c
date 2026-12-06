@@ -39,6 +39,7 @@
 #include "r_state.h"
 // Data.
 #include "sounds.h"
+#include "sd_online.h" // [sharedoom] sd_predicting
 
 // Spechit overrun magic value.
 //
@@ -387,7 +388,7 @@ boolean PIT_CheckThing (mobj_t* thing)
     if (thing->flags & MF_SPECIAL)
     {
 	solid = (thing->flags & MF_SOLID) != 0;
-	if (tmflags&MF_PICKUP)
+	if ((tmflags&MF_PICKUP) && !sd_predicting) // [sharedoom] not for predicted moves
 	{
 	    // can remove thing
 	    P_TouchSpecialThing (thing, tmthing);
@@ -611,7 +612,7 @@ P_TryMove
     P_SetThingPosition (thing);
     
     // if any special lines were hit, do the effect
-    if (! (thing->flags&(MF_TELEPORT|MF_NOCLIP)) )
+    if (! (thing->flags&(MF_TELEPORT|MF_NOCLIP)) && !sd_predicting ) // [sharedoom]
     {
 	while (numspechit--)
 	{

@@ -44,6 +44,7 @@
 #endif
 
 #include "doomstat.h"
+#include "sd_online.h" // [sharedoom] sd_predicting
 
 
 void G_PlayerReborn (int player);
@@ -402,7 +403,7 @@ void P_ZMovement (mobj_t* mo)
 		if (!crispy->mouselook)
 		    mo->player->centering = true;
 		// [crispy] dead men don't say "oof"
-		if (mo->health > 0 || !crispy->soundfix)
+		if ((mo->health > 0 || !crispy->soundfix) && !sd_predicting) // [sharedoom]
 		{
 		// [NS] Landing sound for longer falls. (Hexen's calculation.)
 		if (mo->momz < -GRAVITY * 12)
@@ -1007,6 +1008,9 @@ void P_SpawnMapThing (mapthing_t* mthing)
     // count deathmatch start positions
     if (mthing->type == 11)
     {
+#ifdef __EMSCRIPTEN__
+	SD_CTFAddStart(mthing); // [sharedoom] CTF keeps them all
+#endif
 	if (deathmatch_p < &deathmatchstarts[10])
 	{
 	    memcpy (deathmatch_p, mthing, sizeof(*mthing));

@@ -106,6 +106,9 @@ body.touch-active #game .touch-layer { pointer-events: auto; }
 body.touch-editing #game .touch-layer { position: fixed; inset: 0; z-index: 20; pointer-events: auto; }
 body[data-state="game"], body.touch-editing { touch-action: none; overscroll-behavior: none; }
 body.touch-editing #game { filter: none; }
+/* (the menu and its overlays out of the way while the controls are moved: they cover the screen) */
+body.touch-editing #menu, body.touch-editing #dither, body.touch-editing #update-notice,
+body.touch-editing #scoreboard, body.touch-editing #game .pause-snap { visibility: hidden !important; pointer-events: none !important; }
 
 /* "New version ready" (src/shell/updates.js): under the main menu, never in or over a game. */
 #update-notice { position: fixed; left: 50%; bottom: calc(10px + env(safe-area-inset-bottom)); transform: translateX(-50%);
@@ -353,6 +356,19 @@ body.scoreboard-open:not(.menu-open) #scoreboard { display: block; }
 #menu .layout-wads.wads1 [data-panel="controls"] .item .val { grid-column: 2; margin-left: 0; }
 
 /* ---- Chocolate Doom servers (screens-choco.js): the list reuses Find game's cards ---------- */
+/* High Scores: one line a score (screens-scores.js) */
+#menu .scorerow { display: grid; align-items: center; column-gap: calc(var(--s) * 5px); padding: calc(var(--s) * 1px) calc(var(--s) * 3px);
+  grid-template-columns: calc(var(--s) * 14px) calc(var(--s) * 10px) minmax(calc(var(--s) * 40px), 1fr) minmax(0, 2.2fr) auto auto auto auto; }
+#menu .scorerow.dm { grid-template-columns: calc(var(--s) * 14px) calc(var(--s) * 10px) minmax(calc(var(--s) * 40px), 1.4fr) auto auto auto auto; }
+#menu .scorerow.sel { background: rgba(255, 255, 255, .09); box-shadow: inset calc(var(--s) * 1px) 0 0 #f0c040; }
+#menu .scorerow > div { display: flex; align-items: center; overflow: hidden; white-space: nowrap; min-width: 0; }
+#menu .scorerow canvas { flex: 0 0 auto; }
+#menu .scorerow .srank { justify-content: flex-end; }
+#menu .scorerow .sface canvas { height: calc(var(--s) * 10px) !important; width: auto !important; }
+#menu .scorerow .stime, #menu .scorerow .spar, #menu .scorerow .sday { justify-content: flex-end; }
+#menu .layout-find.find1 .scorerow, #menu .layout-find.find1 .scorerow.dm { grid-template-columns: calc(var(--s) * 14px) calc(var(--s) * 10px) minmax(0, 1fr) auto; row-gap: calc(var(--s) * 1px); }
+#menu .layout-find.find1 .scorerow .smap { grid-column: 3 / -1; grid-row: 2; }
+#menu .layout-find.find1 .scorerow .sstat, #menu .layout-find.find1 .scorerow .spar, #menu .layout-find.find1 .scorerow .sday { display: none; }
 #menu .roomcard.choco.pinned { box-shadow: inset calc(var(--s) * 1px) 0 0 #f0c040, inset 0 0 0 calc(var(--s) * 1px) rgba(240, 192, 64, .35); }
 #menu .roomcard .rl1 .pin-star { flex: 0 0 auto; align-self: center; }
 #menu .layout-choco2 { width: min(96vw, calc(var(--s) * 440px)); grid-template-columns: 1fr 1fr;

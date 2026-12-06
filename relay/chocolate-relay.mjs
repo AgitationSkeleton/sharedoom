@@ -446,7 +446,7 @@ class Conn {
     this.ip = ip;
     this.buf = Buffer.alloc(0);
     this.frag = null;
-    this.names = new Map();       // "ip:port" -> the address text the browser used
+    this.names = new Map();       // "ip:port" -> the address texts the browser used (a Set)
     this.sentTo = new Set();      // "ip:port" this connection has sent to (replies only from those)
     this.tokens = { p: opt.pps * 2, b: opt.bps * 2, at: Date.now() };
     this.lastFrame = Date.now();
@@ -540,7 +540,11 @@ class Conn {
     if (!destinationOk(ip, a.port)) { this.control({ error: 'denied', addr: text }); return; }
     const key = `${ip}:${a.port}`;
     if (key === masterKey && !masterPacketOk(payload)) { this.control({ error: 'denied', addr: text }); return; }
-    this.names.set(key, text);
+    // (one server may be asked under several names, its IP and a host name: every name gets
+    // the replies, or the query under the other name would never hear back)
+    if (!this.names.has(key)) this.names.set(key, new Set());
+    const names = this.names.get(key);
+    if (!names.has(text) && names.size < 8) names.add(text);
     this.sentTo.add(key);
     if (!this.closed) this.udp.send(payload, a.port, ip);
   }
@@ -550,8 +554,10 @@ class Conn {
     if (!this.sentTo.has(key) || msg.length > MAX_PACKET) return;       // only replies
     heardFrom(key);
     if (this.socket.writableLength > MAX_QUEUED / 2) return;             // (a browser not reading: dropped)
-    const name = Buffer.from(this.names.get(key) || key, 'latin1');
-    this.sendFrame(0x2, Buffer.concat([Buffer.from([name.length]), name, msg]));
+    for (const text of this.names.get(key) || [key]) {
+      const name = Buffer.from(text, 'latin1');
+      this.sendFrame(0x2, Buffer.concat([Buffer.from([name.length]), name, msg]));
+    }
   }
 
   sendFrame(op, payload) {

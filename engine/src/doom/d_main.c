@@ -619,7 +619,14 @@ void D_RunFrame()
     // Update display, next frame, with current state if no profiling is on
     if (screenvisible && !nodrawers)
     {
+#ifdef __EMSCRIPTEN__
+        SD_PredictBegin(); // [sharedoom] online: own moves ahead of the host
+        wipe = D_Display ();
+        SD_PredictEnd();
+        if (wipe)
+#else
         if ((wipe = D_Display ()))
+#endif
         {
             // start wipe on this frame
             wipe_EndScreen(0, 0, SCREENWIDTH, SCREENHEIGHT);

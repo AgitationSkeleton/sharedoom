@@ -127,12 +127,19 @@ byte *SD_TeamBlueTable(void)
     return table;
 }
 
-// the status bar face's background (STFB0-3: green, gray, brown, red)
+// the status bar face's background (STFB0-3: green, indigo, brown, red);
+// blue has none of its own (STFB1 is indigo), so it is the red one through
+// the red-to-blue translation (SD_TeamFaceTranslation)
 int SD_TeamFace(int player)
 {
-    static const int face[SD_NUMTEAMS] = { 3, 1, 0, 2 };
+    static const int face[SD_NUMTEAMS] = { 3, 3, 0, 2 };
 
     return SD_Teams() ? face[SD_Team(player)] : player;
+}
+
+byte *SD_TeamFaceTranslation(int player)
+{
+    return SD_Teams() && SD_Team(player) == SD_TEAM_BLUE ? cr[CR_RED2BLUE] : NULL;
 }
 
 void SD_TeamFragsBox(player_t *pl, int *frags)
@@ -141,15 +148,17 @@ void SD_TeamFragsBox(player_t *pl, int *frags)
         *frags = SD_TeamScore(SD_Team(pl - players));
 }
 
-// CTF: no keys in the key boxes (deathmatch gives every card), only the
-// flag the player carries, as its skull key
+// CTF: the cards (deathmatch gives every card and skull; the boxes show the
+// cards only), and the flag the player carries as that colour's skull alone,
+// so it stands out. The flags are never keys: the boxes only.
 void SD_TeamKeyBoxes(player_t *pl, int *boxes)
 {
-    int c;
+    int c, i;
 
     if (!SD_CTF())
         return;
-    boxes[0] = boxes[1] = boxes[2] = -1;
+    for (i = 0; i < 3; i++)
+        boxes[i] = pl->cards[i] || pl->cards[i + 3] ? i : -1;
     c = SD_CTFCarrying(pl - players);
     if (c == 1 + SD_TEAM_RED)
         boxes[2] = 5;   // red skull
@@ -430,5 +439,28 @@ SD_EXPORT int *sharedoom_test_things(void)
         }
     }
     return tcount;
+}
+#endif
+
+#ifdef __EMSCRIPTEN__
+// Tests: what the status bar shows for consoleplayer: its three key boxes
+// (st_stuff.c's numbering: card i, skull i+3, both i+6; -1 none), the face
+// background (STFB number) and whether it is translated (blue).
+SD_EXPORT int *sharedoom_test_teamhud(void)
+{
+    static int out[5];
+    player_t *pl = &players[consoleplayer];
+    int i;
+
+    for (i = 0; i < 3; i++)
+    {
+        out[i] = pl->cards[i] ? i : -1;
+        if (pl->cards[i + 3])
+            out[i] = out[i] == -1 ? i + 3 : i + 6;
+    }
+    SD_TeamKeyBoxes(pl, out);
+    out[3] = SD_TeamFace(consoleplayer);
+    out[4] = SD_TeamFaceTranslation(consoleplayer) != NULL;
+    return out;
 }
 #endif
