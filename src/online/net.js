@@ -273,6 +273,10 @@ export class Online {
       case 'start':
         this.on.start?.(m);
         break;
+      case 'host':
+        if (m.member === this.you) this.peer = 0;
+        this.on.host?.(m);
+        break;
       case 'kicked':
         this.bye = 'kicked';
         break;

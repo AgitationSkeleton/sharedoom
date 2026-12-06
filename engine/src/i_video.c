@@ -567,10 +567,12 @@ void I_StartTic (void)
     }
 }
 
+fixed_t (*I_FracTicHook)(void) = NULL; // [sharedoom] an online member's playback clock
+
 void I_UpdateFracTic(void) // [crispy]
 {
     // [AM] Figure out how far into the current tic we're in as a fixed_t.
-    fractionaltic = I_GetFracRealTime();
+    fractionaltic = I_FracTicHook ? I_FracTicHook() : I_GetFracRealTime();
 }
 
 void I_StartDisplay(void) // [crispy]

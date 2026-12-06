@@ -17,7 +17,9 @@ and up to four pages.
 7. A page with other WADs dropping in is turned away with a clear message; the others play on.
 8. Commercial IWAD (a dummy SHA-1, no real WAD): a page without it is refused (close 4006) with
    the "need" for the Add IWAD button.
-9. The host leaves: the room closes for everyone.
+9. The host closes its page mid-game: the joiner is the host now and its engine goes on making
+   the game's tics; a third page drops in to it (a snapshot from the new host) and all agree;
+   that host leaves too and the third page takes over; the last one out closes the room.
 
 Static server on SHAREDOOM_TEST_PORT (default 8791), wrangler dev on ONLINE_SERVER_PORT (default
 8821), mock webhook on ONLINE_HOOK_PORT (default 8822; the real webhook is never used). Wrangler:
@@ -416,10 +418,36 @@ def main():
             host.evaluate('__shell.quitToTitle()')
             wait(joiner, LOBBY, 15000)
 
-            # ---- 9. the host leaves: the room closes ------------------------------------------------
-            host.evaluate('__shell.onlineUI.leave()')
-            closed = '__shell.menu.screen.title === "Room closed"'
-            ok(wait(joiner, closed, 15000), 'the host leaves: the room closes for everyone, with a message')
+            # ---- 9. the host leaves: the next member hosts, the game goes on ----------------------
+            joiner.evaluate('__shell.online.ready(true)')
+            wait(host, '__shell.online.room.members.length === 2 && __shell.online.room.members.every((m) => m.ready)')
+            host.evaluate('__shell.onlineUI.start()')
+            ok(wait(joiner, players_in(2), 60000), 'a game to hand over')
+            time.sleep(1.5)
+            t0 = joiner.evaluate(ONL)[4]
+            host.close()    # (pagehide: the host's page says it is leaving)
+            mine = '__shell.online.room && __shell.online.room.host === __shell.online.you && __shell.online.room.inGame'
+            ok(wait(joiner, mine, 10000), 'the host closes the page: the joiner is the host now and the game goes on')
+            ok(wait(joiner, f'(() => {{ const s = {ONL}; return s && s[1] === 1 && s[4] > {t0} + 70; }})()', 10000),
+               "its engine makes the game's tics now: " + str(joiner.evaluate(ONL)))
+            ok(joiner.evaluate('__shell.state') == 'game' and joiner.evaluate('__shell.menu.screen.title') != 'Room closed', 'nobody was told the room closed')
+            third.evaluate(f'__shell.onlineUI.join("{code}", "")')
+            ok(wait(third, f'(() => {{ const s = {ONL}; return s && s[2] === 1 && s[3] === 0 && s[4] > 0; }})()', 60000),
+               'a page drops in to the new host (its snapshot): ' + str(third.evaluate(ONL)))
+            joiner.evaluate(RECORD)
+            third.evaluate(RECORD)
+            time.sleep(4)
+            same, info = compare([joiner, third], ['joiner', 'third'])
+            ok(same, 'they agree at the same game tics: ' + info)
+            ok(joiner.evaluate(ONL)[6] == 0 and third.evaluate(ONL)[6] == 0, 'no desync: ' + str([joiner.evaluate(ONL)[6], third.evaluate(ONL)[6]]))
+            t1 = third.evaluate(ONL)[4]
+            joiner.evaluate('__shell.onlineUI.leave()')
+            ok(wait(third, mine, 10000), 'that host leaves too: the third page hosts')
+            ok(wait(third, f'(() => {{ const s = {ONL}; return s && s[1] === 1 && s[4] > {t1} + 70; }})()', 10000), 'and its engine goes on')
+            third.evaluate('__shell.onlineUI.leave()')
+            time.sleep(1.5)
+            gone = json.loads(urllib.request.urlopen(f'{SERVER}/rooms/{code}', timeout=5).read())
+            ok(gone.get('exists') is False, 'the last one out closes the room')
             for name, pg in pages:
                 ok(not pg.errors, f'no page errors on {name}' + (': ' + '; '.join(pg.errors[:3]) if pg.errors else ''))
             browser.close()

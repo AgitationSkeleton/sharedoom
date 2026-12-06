@@ -32,13 +32,26 @@
 //   host takes to write it.
 // * Every second the host puts a hash of the game state into a tic; nodes
 //   compare it with their own (sharedoom_net_status()[7] counts desyncs).
+// * The host may hand over: when it leaves, the room makes the member who came
+//   next the host (server/src/room.js). That member's engine runs every tic
+//   it has and goes on making them from there (sharedoom_online_promote);
+//   the others say hello to it again (sharedoom_online_newhost), and anyone
+//   who ends up out of step asks it for a snapshot as usual.
+// * A member plays the host's tics on its own steady clock, a tic or two
+//   behind what has arrived, so a connection's jitter does not show as
+//   stutter; the camera's smoothing follows that clock (I_FracTicHook). It
+//   draws its own turning at once: the turns it has sent that the host has
+//   not used yet (the count in each tic) go on top of the view angle.
 //
 // Packets (all integers little endian):
 //   'H' hello  node -> host  [nlocal][joining][wad sha1 x20][deh sha1 x20][nonce u32]
 //   'C' cmds   node -> host  [count][nlocal] then count*nlocal ticcmd_t
 //   'T' tic    host -> all   [tic u32][mask][flags][hash u32 if flags&1]
 //                            [nev] nev*[kind, slot, flags] then a ticcmd_t
-//                            for every slot in mask (human slots)
+//                            for every slot in mask (human slots), then for
+//                            each of them a byte: how many of that player's
+//                            ticcmds the host has used (low 8 bits; counted
+//                            from the node's hello)
 //   'S' snap   host -> node  [tic u32][total u32][offset u32][bytes]
 //   'X' reject host -> node  [text] (other WADs)
 // Engine arguments: -sdnet host|join, -sdslots 4 chars of h/b/e (the slots
@@ -61,6 +74,7 @@
 #include "hu_stuff.h"
 #include "i_system.h"
 #include "i_timer.h"
+#include "i_video.h"
 #include "m_argv.h"
 #include "m_misc.h"
 #include "net_web.h"
@@ -70,6 +84,7 @@
 #include "p_spec.h"
 #include "p_tick.h"
 #include "r_state.h"
+#include "r_main.h"
 #include "s_sound.h"
 #include "sounds.h"
 #include "w_checksum.h"
@@ -119,6 +134,7 @@ typedef struct
     ticcmd_t q[QLEN];
     int head, len;
     ticcmd_t last;
+    unsigned taken;     // ticcmds used (or dropped) since the node's hello
 } cmdq_t;
 
 typedef struct
@@ -149,6 +165,8 @@ typedef struct
     byte ev[MAXEV][3];
     unsigned hash;
     ticcmd_t cmds[MAXPLAYERS];
+    byte taken[MAXPLAYERS];     // the host's count of each slot's ticcmds used
+    boolean hastaken;           // (an older host sends none)
 } ticmsg_t;
 
 static ticmsg_t *ticq;
@@ -161,6 +179,20 @@ static byte *snap;
 static int snaptotal, snapgot, snaptic = -1;
 static boolean snapready;
 static char rejected[200];
+
+// the playback clock (ClientPlay)
+static double playpos = 1.0;     // how far through the tic on screen (1: the next is due)
+static double playtarget = 1.0;  // tics kept in hand against the connection's jitter
+static double playlevel = -100;  // tics in hand, smoothed
+static int playms = -1, stallms = -100000, calmms;
+#define PLAY_CATCHUP  TICRATE    // more than this in hand: run them at once
+#define PLAY_MAXHAND  8.0
+
+// own turning ahead of the host (SD_OnlineTurnAhead): the angleturn of the
+// keyboard player's last 256 ticcmds sent, and the host's count of them used
+static short sentturn[256];
+static unsigned sentcount;
+static int usedcount = -1;       // from the last tic run; -1 unknown
 
 // chat input line for split views (sd_split.c)
 char sd_chatline[80];
@@ -190,6 +222,7 @@ static void Sha(void)
 
 static void OnlineRunTics(void);
 static void OnlineRecv(int peer, const byte *data, int len);
+static fixed_t ClientFracTic(void);
 
 void SD_OnlineFromArgs(void)
 {
@@ -253,6 +286,8 @@ void SD_OnlineFromArgs(void)
     nonce = (unsigned) (emscripten_get_now() * 1000.0) ^ ((unsigned) rand() << 8);
     sd_online_runtics = OnlineRunTics;
     net_web_online_recv = OnlineRecv;
+    if (!is_host)
+        I_FracTicHook = ClientFracTic;
 }
 
 void SD_OnlineSettings(void)
@@ -451,6 +486,7 @@ static void QPush(cmdq_t *q, const ticcmd_t *c)
     {
         q->head = (q->head + 1) % QLEN;
         q->len--;
+        q->taken++;     // (dropped: the member stops counting it as ahead)
     }
     q->q[(q->head + q->len) % QLEN] = *c;
     q->len++;
@@ -461,6 +497,7 @@ static ticcmd_t QTake(cmdq_t *q)
     ticcmd_t c = q->q[q->head];
     q->head = (q->head + 1) % QLEN;
     q->len--;
+    q->taken++;
     return c;
 }
 
@@ -481,7 +518,7 @@ static ticcmd_t QPop(cmdq_t *q)
         return c;
     }
     c = QTake(q);
-    while (q->len > 2)
+    while (q->len > 1)      // (more waiting is only delay: the member sees its moves later)
     {
         ticcmd_t d = QTake(q);
         c.angleturn += d.angleturn;
@@ -1073,7 +1110,7 @@ static boolean LoadSnapshot(const byte *data, int total)
 
 static void HostTic(void)
 {
-    byte pkt[16 + MAXEV * 3 + MAXPLAYERS * sizeof(ticcmd_t)];
+    byte pkt[16 + MAXEV * 3 + MAXPLAYERS * (sizeof(ticcmd_t) + 1)];
     ticcmd_t cmds[NET_MAXPLAYERS], mine[MAXPLAYERS];
     byte ev[MAXEV][3];
     int nev = 0, s, i, len;
@@ -1165,6 +1202,11 @@ static void HostTic(void)
             memcpy(pkt + len, &cmds[s], CMDSIZE);
             len += CMDSIZE;
         }
+    }
+    for (s = 0; s < MAXPLAYERS; s++)
+    {
+        if (mask & (1 << s))
+            pkt[len++] = netnodes[simpeer[s] & 255].q[simlocal[s] & 3].taken & 255;
     }
     SendTo(255, pkt, len);
 
@@ -1270,6 +1312,7 @@ static void SendCmds(int now)
     for (i = 0; i < k; i++)
     {
         BuildLocal(mine);
+        sentturn[sentcount++ & 255] = mine[0].angleturn;
         memcpy(pkt + len, mine, sd_local.count * CMDSIZE);
         len += sd_local.count * CMDSIZE;
     }
@@ -1284,17 +1327,21 @@ static void Resync(void)
     joining = true;
     nonce++;
     hellotime = -1000;
+    sentcount = 0;          // (the host counts again from our new hello)
+    usedcount = -1;
+    playms = -1;
     free(snap);
     snap = NULL;
     snapready = false;
     snaptic = -1;
 }
 
-static void ClientRunTics(void)
+// Run up to max of the tics that have come; how many ran (-1: a resync began).
+static int ClientRunTics(int max)
 {
     int n;
 
-    for (n = 0; ticq_len > 0 && n < (pumping ? 2000 : 400); n++)
+    for (n = 0; ticq_len > 0 && n < max; )
     {
         ticmsg_t *m = &ticq[ticq_head];
         ticcmd_t cmds[NET_MAXPLAYERS];
@@ -1317,7 +1364,7 @@ static void ClientRunTics(void)
             {
                 lastresync = ticsrun;
                 Resync();
-                return;
+                return -1;
             }
         }
         for (i = 0; i < m->nev; i++)
@@ -1326,10 +1373,78 @@ static void ClientRunTics(void)
         }
         memset(cmds, 0, sizeof(cmds));
         memcpy(cmds, m->cmds, sizeof(m->cmds));
+        {
+            int me = sd_local.player[0];
+            usedcount = m->hastaken && (m->mask & (1 << me)) ? m->taken[me] : -1;
+        }
         ticq_head = (ticq_head + 1) % ticq_cap;
         ticq_len--;
         RunOneTic(cmds);
+        n++;
     }
+    return n;
+}
+
+// Play the tics that have come on a steady clock. Tics come over the room's relay unevenly
+// (in pairs, late, early); run as they come, the picture would stutter, and the camera's
+// smoothing, which goes by this clock, would jump back and forth. Keep about playtarget tics
+// in hand: a little faster when more have piled up, a little slower when few are left, and
+// more in hand after running dry. After a stall-free while, keep fewer again.
+static void ClientPlay(void)
+{
+    int ms = I_GetTimeMS();
+    double dt, level, speed;
+
+    if (pumping || playms < 0 || ticq_len > PLAY_CATCHUP)
+    {
+        // hidden, just begun, or far behind (a snapshot, a slow frame): catch up now
+        if (ClientRunTics(pumping ? 2000 : playms < 0 ? 400 : ticq_len - (int) playtarget) < 0)
+            return;
+        playms = ms;
+        playpos = 1.0;
+        playlevel = -100;
+        calmms = ms;
+        return;
+    }
+    dt = (ms - playms) * (TICRATE / 1000.0);
+    playms = ms;
+    if (dt > 4)
+        dt = 4;
+
+    level = ticq_len - playpos;
+    playlevel = playlevel < -50 ? level : playlevel + (level - playlevel) * 0.04;
+    speed = 1.0 + (playlevel - playtarget) * 0.06;
+    speed = speed < 0.9 ? 0.9 : speed > 1.25 ? 1.25 : speed;
+
+    playpos += dt * speed;
+    while (playpos >= 1.0 && ticq_len > 0)
+    {
+        if (ClientRunTics(1) < 0)
+            return;
+        playpos -= 1.0;
+    }
+    if (playpos >= 1.0)
+    {
+        // ran dry: hold the picture, and keep more in hand from now on
+        playpos = 1.0;
+        if (ms - stallms > 300 && playtarget < PLAY_MAXHAND)
+            playtarget += 0.5;
+        stallms = ms;
+        calmms = ms;
+    }
+    else if (ms - calmms > 5000 && playtarget > 1.0)
+    {
+        playtarget -= 0.25;
+        calmms = ms;
+    }
+}
+
+// The camera's place between two tics, by the playback clock (I_UpdateFracTic).
+static fixed_t ClientFracTic(void)
+{
+    if (!started || joining || playms < 0)
+        return I_GetFracRealTime();
+    return playpos >= 1.0 ? FRACUNIT : playpos <= 0.0 ? 0 : (fixed_t) (playpos * FRACUNIT);
 }
 
 static void ClientFrame(int now)
@@ -1385,7 +1500,7 @@ static void ClientFrame(int now)
         }
     }
     SendCmds(now);
-    ClientRunTics();
+    ClientPlay();
 }
 
 static void OnlineRunTics(void)
@@ -1435,6 +1550,12 @@ static void HostRecv(int peer, const byte *data, int len)
                 nd->nlocal = data[1] > MAXPLAYERS ? MAXPLAYERS : data[1];
                 nd->joining = data[2] != 0;
                 nd->nonce = Get32(data + 43);
+                // (after a handover: a joiner still waiting for its snapshot, its slots already in)
+                for (i = 0; i < MAXPLAYERS && nd->joining && started; i++)
+                {
+                    if (CurKind(i) == SLOT_HUMAN && simpeer[i] == peer)
+                        nd->wantsnap = true;
+                }
                 NET_WEB_Event("hello", nd->joining ? "dropin" : "start");
             }
             else if (data[2] && Get32(data + 43) != nd->nonce)
@@ -1445,7 +1566,10 @@ static void HostRecv(int peer, const byte *data, int len)
                 nd->joining = true;
                 nd->wantsnap = true;
                 for (i = 0; i < MAXPLAYERS; i++)
+                {
                     nd->q[i].len = 0;
+                    nd->q[i].taken = 0;     // (its new engine counts from here)
+                }
                 NET_WEB_Event("hello", "resync");
             }
             break;
@@ -1527,6 +1651,15 @@ static void ClientRecv(int peer, const byte *data, int len)
                     pos += CMDSIZE;
                 }
             }
+            if (pos + __builtin_popcount(m->mask) <= len)
+            {
+                m->hastaken = true;
+                for (i = 0; i < MAXPLAYERS; i++)
+                {
+                    if (m->mask & (1 << i))
+                        m->taken[i] = data[pos++];
+                }
+            }
             ticq_len++;
             break;
         }
@@ -1587,6 +1720,58 @@ SD_EXPORT void sharedoom_online_want(int slot, int kind, int peer, int local)
     want_set = true;
 }
 
+// A member's shell: the room made this node the host (the host left). Run
+// every tic that came from the old host, then make the tics from here on.
+// The shell has told us who the room wants in each slot already
+// (sharedoom_online_want). 0 if this engine cannot: it was still waiting for
+// its snapshot.
+SD_EXPORT int sharedoom_online_promote(void)
+{
+    int s;
+
+    if (!sd_online || is_host)
+        return sd_online;
+    if (joining || !started)
+        return 0;
+    ClientRunTics(TICQ_MAX);
+    if (joining)
+        return 0;           // (it fell out of step just now)
+    is_host = true;
+    I_FracTicHook = NULL;
+    ticq_len = 0;
+    memset(netnodes, 0, sizeof(netnodes));
+    netnodes[0].hello = true;
+    netnodes[0].nlocal = sd_local.count;
+    for (s = 0; s < MAXPLAYERS; s++)
+    {
+        // the room's slots as they are: nobody respawns; a slot the room no longer has a
+        // human for (the old host's) is changed by the next tic's events
+        if (CurKind(s) == SLOT_HUMAN)
+        {
+            simpeer[s] = want[s].kind == SLOT_HUMAN ? want[s].peer : 255;
+            simlocal[s] = want[s].kind == SLOT_HUMAN ? want[s].local : 0;
+        }
+    }
+    clock0 = I_GetTime();
+    produced = 0;
+    havehash = false;
+    NET_WEB_Event("promoted", NULL);
+    return 1;
+}
+
+// A member's shell: the room has a new host. Say hello to it (its engine has
+// no record of us yet) and count our ticcmds from there.
+SD_EXPORT void sharedoom_online_newhost(void)
+{
+    if (!sd_online || is_host)
+        return;
+    nonce++;
+    sentcount = 0;
+    usedcount = -1;
+    hellotime = I_GetTime();
+    SendHello();
+}
+
 // The host's shell: a member left the room; its node starts over if the
 // peer number comes back.
 SD_EXPORT void sharedoom_online_forget(int peer)
@@ -1631,7 +1816,7 @@ SD_EXPORT void sharedoom_chat_line(int on, const char *text)
 // [0] online [1] host [2] started [3] joining [4] game tic [5] tics run
 // [6] desyncs [7] last snapshot bytes [8] tics queued [9] slot kinds
 // (2 bits each, 0 empty 1 human 2 bot) [10] local players
-// [11..14] host: ticcmds queued per slot
+// [11..14] host: ticcmds queued per slot [15] member: tics kept in hand x100
 SD_EXPORT int *sharedoom_online_status(void)
 {
     static int st[16];
@@ -1654,6 +1839,7 @@ SD_EXPORT int *sharedoom_online_status(void)
             st[11 + s] = netnodes[simpeer[s] & 255].q[simlocal[s] & 3].len;
     }
     st[10] = sd_local.count;
+    st[15] = (int) (playtarget * 100);
     return st;
 }
 
@@ -1666,6 +1852,35 @@ SD_EXPORT void sharedoom_online_pump(void)
     pumping = true;
     OnlineRunTics();
     pumping = false;
+}
+
+// How far the view of this node's keyboard player should turn beyond its
+// thing's angle: the turning not yet in a tic (Crispy's localview.angle) and,
+// on a member, the turns sent that the host has not used yet. 0 when not to
+// (not online, dead, frozen by a teleport, another player's view).
+angle_t SD_OnlineTurnAhead(const player_t *player)
+{
+    angle_t a;
+    unsigned n, i;
+    int sum = 0;
+
+    if (!sd_online || !started || joining || demoplayback || player != &players[consoleplayer]
+        || player->playerstate != PST_LIVE || !player->mo || player->mo->reactiontime)
+        return 0;
+    a = localview.angle;
+    if (!is_host && usedcount >= 0)
+    {
+        n = (sentcount - (unsigned) usedcount) & 255;
+        if (n > sentcount)
+            n = sentcount;
+        if (n < 200)
+        {
+            for (i = 1; i <= n; i++)
+                sum += sentturn[(sentcount - i) & 255];
+            a += (angle_t) sum << 16;
+        }
+    }
+    return a;
 }
 
 boolean SD_OnlineStarted(void)

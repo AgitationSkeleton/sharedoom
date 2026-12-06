@@ -5,7 +5,7 @@
 // the game's binary packets are relayed host <-> member (and host -> everyone) and nowhere else;
 // slots, the bot quota and splitscreen members; drop-in during a game and leaving it without the
 // room closing; chat; the commercial-IWAD gate (with a dummy sha1); WAD frames host -> member; a
-// host leaving closes the room; and every lobby event reaches the (mock) log. Ultra Nightmare's
+// host leaving hands the room to the next member; and every lobby event reaches the (mock) log. Ultra Nightmare's
 // ghosts and the High Scores: submit, list, weekly, name rules (a dummy rule set made here),
 // limits, the admin routes (a random admin token made here), and their log lines. Then the
 // security regression tests (test/security.mjs), the WAD proxy's against a fake idgames upstream.
@@ -366,11 +366,27 @@ try {
   ok(await cam.until(() => cam.got.some((m) => m.type === 'error' && m.reason === 'iwad mismatch')) && !cam.room.inGame, 'and the start is refused: iwad mismatch');
   cam.send({ type: 'leave' });
 
-  // ---- the host leaves: the room closes ------------------------------------------------------
+  // ---- the host leaves: the next member is the host ----------------------------------------
   ann.send({ type: 'leave' });
-  ok(await bob2.until(() => bob2.got.some((m) => m.type === 'bye' && m.reason === 'host-left')), 'the host leaves: the room closes for everyone');
+  ok(await bob2.until(() => bob2.got.some((m) => m.type === 'host' && m.member === bob2.you) && bob2.room.host === bob2.you
+    && bob2.room.members.find((m) => m.id === bob2.you)?.peer === 0), 'the host leaves: the next member is the host (peer 0), the room stays');
   await sleep(1300);
-  ok(!(await listed()).some((r) => r.code === made.code), 'and leaves the list');
+  entry = (await listed()).find((r) => r.code === made.code);
+  ok(entry && entry.hostName === 'Bob', 'and the list shows the new host');
+  const kip = person(made.code, 'Kip');
+  everyone.push(kip);
+  await kip.opened;
+  await kip.until(() => kip.you);
+  kip.send({ type: 'ready', ready: true });
+  await bob2.until(() => bob2.room.members.length === 2 && bob2.room.members.every((m) => m.ready));
+  bob2.send({ type: 'start' });
+  ok(await kip.until(() => kip.start), 'a new game');
+  bob2.ws.close();    // (the connection lost, no goodbye)
+  ok(await kip.until(() => kip.room.host === kip.you && kip.room.inGame && kip.got.some((m) => m.type === 'host'), 8000),
+    'the host of a game drops without a word: within seconds the next one playing is the host, the game goes on');
+  kip.send({ type: 'leave' });
+  await sleep(1300);
+  ok(!(await listed()).some((r) => r.code === made.code), 'the last one leaves: the room leaves the list');
   const gone = await (await fetch(`${SERVER}/rooms/${made.code}`)).json();
   ok(gone.exists === false, 'and is gone');
 

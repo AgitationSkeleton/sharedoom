@@ -71,6 +71,7 @@ extern byte gamma2table[18][256];
 void I_SetGammaTable (void);
 
 extern fixed_t fractionaltic;
+extern fixed_t (*I_FracTicHook)(void); // [sharedoom] replaces the clock's tic fraction
 
 void I_UpdateNoBlit (void);
 void I_FinishUpdate (void);

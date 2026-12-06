@@ -120,7 +120,13 @@ export function onlineScreens(app, S) {
   };
   assets.onLoad = () => { if (inLobby() || (ui.findScreen && app.menu.screen === ui.findScreen) || String(app.menu.screen?.id || '').startsWith('choco')) rerender(); };
   // The lobby's WADs from other players are only for this room (the user's rule).
-  addEventListener('pagehide', () => { if (net.room) dropTemporary(); });
+  addEventListener('pagehide', () => {
+    if (!net.room) return;
+    dropTemporary();
+    // The host closing the page: leave now, so the room hands over at once instead of waiting
+    // to notice the connection is gone.
+    if (net.isHost) net.leave();
+  });
   const dropTemporary = () => { try { library.dropTemporary?.(); } catch (e) { /* stub */ } };
 
   // Join and leave sounds: from the room's messages, or a member list that changed (once each).

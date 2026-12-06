@@ -328,6 +328,10 @@ export class Engine {
   onlineWant(slot, kind, peer = 0, local = 0) { if (this.running) this.mod._sharedoom_online_want(slot, kind, peer, local); }
   /** The host: a member left the room. */
   onlineForget(peer) { if (this.running) this.mod._sharedoom_online_forget(peer); }
+  /** A member made the host (the host left): the engine takes over the game's clock; false if it cannot. */
+  onlinePromote() { return this.running ? !!this.mod._sharedoom_online_promote() : false; }
+  /** A member: the room has a new host. */
+  onlineNewHost() { if (this.running) this.mod._sharedoom_online_newhost(); }
   /** A message on every local player's HUD; sound: the chat sound. */
   hudMessage(text, sound = false) {
     if (this.running) this.mod.ccall('sharedoom_hud_message', null, ['string', 'number'], [String(text), sound ? 1 : 0]);

@@ -137,6 +137,7 @@ export class NetSession {
     }
     this.playing = true;
     this.started = false;
+    this.hostId = room.host;
     this.dropin = !!m.dropin;
     this.lastEvent = null;
     this.buffer = [];
@@ -200,6 +201,30 @@ export class NetSession {
 
   // ---- the room changes ---------------------------------------------------------------------
   roomChanged(room) {
+    // The host left and the room has a new one (server/src/room.js handOff): if it is us, our
+    // engine becomes the game's clock; otherwise ours says hello to the new host's.
+    if (this.playing && this.hostId && room.host !== this.hostId) {
+      const was = this.hostId;
+      this.hostId = room.host;
+      if (was === this.net.you) {
+        // (we were the host and lost the room for a while: the game went on without us)
+        this.end();
+        this.hooks.ended?.('error', 'You lost the connection, so the game went on with another host.');
+        return;
+      }
+      if (room.host === this.net.you) {
+        this.tellHost(room);
+        if (!this.engine?.running || !this.engine.onlinePromote()) {
+          this.net.ended();
+          this.end();
+          this.hooks.ended?.('error', 'The host left before the game reached you.');
+          return;
+        }
+      } else {
+        this.engine?.onlineNewHost();
+      }
+    }
+    if (this.playing) this.hostId = room.host;
     if (this.playing && this.isHost) {
       // members gone from the room: their nodes start over if the peer comes back
       for (const [id, peer] of this.peers) if (!room.members.some((m) => m.id === id)) this.engine?.onlineForget(peer);

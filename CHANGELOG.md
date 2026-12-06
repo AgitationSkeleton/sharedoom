@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Multiplayer
+- Smoother online play for players who are not the host: the host's tics play on a steady clock with a small jitter buffer that adjusts itself, and the camera's smoothing follows that clock instead of jumping once per tic.
+- Turning shows at once for players who are not the host, instead of after a round trip through the server.
+- Less input delay: the host keeps at most one of a player's moves waiting, not two.
+- When the host leaves, the player who joined next becomes the host and the game goes on. The room closes only when everyone has left.
+- A host who closes the page leaves at once; a host whose connection drops mid-game is replaced within a few seconds, so rooms no longer linger in the list.
+
 ## v1.0.0
 
 The first public release. Play in the browser at https://doom.viosarcade.xyz, or install one of the apps below.

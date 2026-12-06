@@ -12,10 +12,12 @@
 // WAD transfer frames, in any phase: the host sends [253][to peer][payload]; the member gets
 // [253][0][payload] (src/online/net.js frames it: kind, sha1, offset, total, bytes).
 //
-// The room stays open while its host is in it: a game ending or a member leaving never closes it.
-// The host holds the game (a listen server cannot move): if the host leaves, the room closes.
-// A member whose connection drops has GRACE_MS to come back with the same token and keeps their
-// place (and their slots in a game).
+// The room stays open while anyone is in it: a game ending or a member leaving never closes it.
+// When the host leaves, the member who came next becomes the host (peer 0 from then on), and a
+// game under way goes on with that member's engine as its clock (handOff). A member whose
+// connection drops has GRACE_MS to come back with the same token and keeps their place (and their
+// slots in a game); a host in a game only HOST_GRACE_MS, since the game waits for them, and a host
+// in a game not heard from for HOST_SILENT_MS (its engine sends 35 tics a second) is gone.
 //
 // Slots: four, Doom's players 0..3. Members bring 1..4 local (splitscreen) players each, at most
 // four in all; their slots are consecutive when a game starts. Bots fill free slots up to
@@ -36,6 +38,7 @@
 //   chat {from, name, text, slot}  joined {member, name}  left {member, name}
 //   start {game, players: [{id, name, peer}], slots, dropin}   (dropin: only to a member joining
 //                                     a game under way)
+//   host {member, name, from}         the host left and this member is the host now
 //   wadreq {sha1, member, peer} (to the host)  wadfail {sha1} (to the asker)
 //   error {reason, need?}  kicked {}  bye {reason}
 // Close codes: 4001 password, 4002 full, 4003 kicked, 4004 silent, 4006 missing commercial IWAD
@@ -53,10 +56,12 @@ const SHA1_RE = /^[0-9a-f]{40}$/;
 const MAX_PLAYERS = 4;
 const MAX_BOTS = 3;
 const GRACE_MS = 10000;         // how long a dropped connection's place is kept
+const HOST_GRACE_MS = 3000;     // ... a host's, during a game (everyone waits for it)
+const HOST_SILENT_MS = 6000;    // a host in a game not heard from for this long is gone
 const EMPTY_MS = 60000;         // how long a room with nobody in it lasts
 const HEARTBEAT_MS = 15000;     // how often a listed room tells the master server it is there
 const SILENT_MS = 60000;        // a member not heard from for this long is gone (pages ping every 2 s)
-const SWEEP_MS = 15000;
+const SWEEP_MS = 2000;
 const SETTINGS_LOG_MS = 8000;   // settings changes are logged once they settle
 const MAX_PACKET = 16448;       // (a drop-in snapshot goes in 16 KB chunks)
 const MAX_WADFRAME = 65600;
@@ -759,10 +764,11 @@ export class Room extends DurableObject {
     mem.connected = false;
     mem.ws = null;
     // Their place is kept a moment, in case the connection comes back.
+    const grace = mem.id === this.room.host && this.room.inGame ? HOST_GRACE_MS : GRACE_MS;
     this.timers.grace[mem.id] = setTimeout(() => {
       delete this.timers.grace[mem.id];
       if (!mem.connected && this.members.get(mem.id) === mem) this.drop(mem, 'gone');
-    }, GRACE_MS);
+    }, grace);
     this.changed();
   }
 
@@ -781,13 +787,41 @@ export class Room extends DurableObject {
     }
     mem.ws = null;
     mem.connected = false;
-    // The host holds the game (a listen server): without them the room is over.
-    if (r.host === mem.id) return this.close('host-left');
-    if (!this.members.size) return this.close('empty');
+    if (!this.members.size) return this.close(r.host === mem.id ? 'host-left' : 'empty');
+    if (r.host === mem.id) return this.handOff(mem, why);
     if (r.inGame && mem.playing) this.outOfGame(mem, why === 'kicked' ? 'was asked to leave' : 'left');
     else this.layout();
     this.notice(mem.name + (why === 'kicked' ? ' was asked to leave' : ' left'));
     this.broadcast({ type: 'left', member: mem.id, name: mem.name });
+    this.changed();
+  }
+
+  // The host left: the member who came next is the host, peer 0 (packets to and from "the host"
+  // are theirs from now on). In a game, the next one playing it, whose engine takes over as the
+  // game's clock; if nobody else plays it, the game ends.
+  handOff(old, why) {
+    const r = this.room;
+    const rest = [...this.members.values()].sort((a, b) => (b.connected - a.connected)
+      || (r.inGame ? (b.playing ? 1 : 0) - (a.playing ? 1 : 0) : 0) || a.joined - b.joined);
+    const next = rest[0];
+    r.host = next.id;
+    next.peer = 0;
+    next.ready = true;
+    if (r.inGame) {
+      if (old.playing) {
+        old.playing = false;
+        this.freeSlots(old);
+      }
+      if (next.playing) this.fixBots();
+      else this.ended();
+    } else {
+      this.layoutLobby();
+    }
+    const left = why === 'kicked' ? ' was asked to leave' : ' left';
+    this.notice(`${old.name}${left}. ${next.name} is the host now.`);
+    this.broadcast({ type: 'left', member: old.id, name: old.name });
+    this.broadcast({ type: 'host', member: next.id, name: next.name, from: old.id });
+    discord(this.env, this.ctx, `\u{1F451} ${plain(next.name)} is the host of ${plain(r.name)} now (${plain(old.name)}${left})`, { silent: true });
     this.changed();
   }
 
@@ -864,7 +898,8 @@ export class Room extends DurableObject {
   sweep() {
     const now = Date.now();
     for (const mem of [...this.members.values()]) {
-      if (!mem.connected || !mem.ws || now - (mem.heard || mem.joined) < SILENT_MS) continue;
+      const quiet = mem.id === this.room.host && this.room.inGame ? HOST_SILENT_MS : SILENT_MS;
+      if (!mem.connected || !mem.ws || now - (mem.heard || mem.joined) < quiet) continue;
       const ws = mem.ws;
       try {
         ws.close(4004, 'silent');

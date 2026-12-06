@@ -16,6 +16,9 @@ extern boolean sd_online;          // an online game (-sdnet host|join)
 void SD_OnlineFromArgs(void);      // D_ConnectNetGame, after SD_LocalFromArgs
 void SD_OnlineSettings(void);      // end of LoadGameSettings: slots, players
 
+struct player_s;
+unsigned SD_OnlineTurnAhead(const struct player_s *player);   // R_SetupFrame: angle_t
+
 #else
 
 #define sd_online false

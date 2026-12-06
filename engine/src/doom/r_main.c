@@ -36,6 +36,7 @@
 #include "i_system.h" // [crispy] I_Realloc()
 #include "p_local.h" // [crispy] MLOOKUNIT
 #include "r_local.h"
+#include "sd_online.h" // [sharedoom] SD_OnlineTurnAhead
 #include "r_sky.h"
 #include "st_stuff.h" // [crispy] ST_refreshBackground()
 #include "a11y.h" // [crispy] A11Y
@@ -1065,6 +1066,13 @@ void R_SetupFrame (player_t* player)
                         localview.ticangle + LerpAngle(localview.oldticangle,
                                                        localview.ticangle)) + viewangleoffset;
         }
+#ifdef __EMSCRIPTEN__
+        else if (SD_OnlineTurnAhead(player))
+        {
+            // [sharedoom] online: own turning drawn at once (sd_online.c)
+            viewangle = player->mo->angle + SD_OnlineTurnAhead(player) + viewangleoffset;
+        }
+#endif
         else
         {
             viewangle = LerpAngle(player->mo->oldangle, player->mo->angle) + viewangleoffset;
@@ -1079,6 +1087,9 @@ void R_SetupFrame (player_t* player)
         viewy = player->mo->y;
         viewz = player->viewz;
         viewangle = player->mo->angle + viewangleoffset;
+#ifdef __EMSCRIPTEN__
+        viewangle += SD_OnlineTurnAhead(player); // [sharedoom]
+#endif
 
         // [crispy] pitch is actual lookdir and weapon pitch
         pitch = player->lookdir / MLOOKUNIT + player->recoilpitch;
