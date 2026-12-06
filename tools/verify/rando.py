@@ -6,9 +6,12 @@ never on real hardware; the master server's /ghosts routes are stubbed in the pa
 Randomizer: the Singleplayer entry sits above Add-ons / WADs and lists the IWADs without FreeDM
 and LIMEWAR; a seed rolls the same layout every time, another seed another one; keys and
 teleport destinations stay, no new permanent blockers (PsyDoomX's rules); E1M8's Barons and
-MAP07's Mancubi stay killable and still trigger their floors; no Save/Load; Doom Shareware asks
-about Freedoom 2's monsters and items, which then join the pool, every pooled type has all its
-frames, and one draws. Ultra Nightmare: no saves, death goes to the master server and back to
+MAP07's Mancubi stay killable and still trigger their floors; no Save/Load; a Doom 1 game asks
+about Doom II's monsters and items (stand-ins: art and sounds from Freedoom 2 here, as the test
+library has no Doom II), which then join the pool with registered Doom's (cyberdemon, plasma
+rifle, BFG), every pooled type has all its frames, one draws, the megasphere and super shotgun
+can be picked up, the super shotgun fires, its sounds are in the IWAD; plain Doom 1 is unchanged
+(no stand-ins, no megasphere); a nightmare monster draws with PSX Doom's subtractive blend. Ultra Nightmare: no saves, death goes to the master server and back to
 the first map, ghosts are fetched and drawn; a Randomizer run sends no spot and fetches no
 ghosts; UN is not offered for a skirmish or multiplayer.
 """
@@ -22,6 +25,8 @@ from browser import launch, new_page  # noqa: E402
 
 # types (engine/src/doom/info.h)
 MT_VILE, MT_FATSO, MT_BRUISER, MT_BABY, MT_REVENANT = 3, 8, 15, 20, 5
+MT_TROOP, MT_SPIDER, MT_CYBORG, MT_MEGA, MT_BFG9000, MT_PLASMAGUN, MT_SSG = 11, 19, 21, 62, 72, 76, 78
+WP_SSG = 8
 PROTECTED = {41, 47, 48, 49, 50, 51, 52}          # teleport destination, the six keys
 MF_SOLID, MF_SHOOTABLE, MF_COUNTKILL = 2, 4, 0x400000
 
@@ -91,6 +96,9 @@ async () => {
   r.skillTitle = t.title();
   r.skills = t.labels();
   await t.pickAt(2);
+  // a Doom 1 game: the stand-ins question first
+  r.prompt1 = t.title() === 'Randomizer' ? t.labels() : null;
+  if (r.prompt1) await t.pick('No');
   await t.inLevel();
   r.args = __shell.current.args;
   r.status = __shell.engine.randoStatus();
@@ -144,11 +152,92 @@ async () => {
   r.prompt = t.labels();
   await t.pick('Yes');
   await t.inLevel();
-  r.fd2 = !!__shell.current.rando?.fd2;
+  // god mode: the Doom II monsters must not end the run before the checks below
+  for (const ch of 'iddqd') { const k = ch.charCodeAt(0); __shell.engine.key(true, k, k); await t.w(30); __shell.engine.key(false, k, k); await t.w(30); }
+  r.standins = __shell.current.standins;
+  r.args = __shell.current.args;
   r.status = __shell.engine.randoStatus();
   r.pool = __shell.engine.randoPool();
   r.dump = __shell.engine.randoDump();
-  r.log = __shell.engine.log.filter(l => /error|R_Init|W_GetNum/i.test(l)).slice(0, 5);
+  r.log = __shell.engine.log.filter(l => /error|W_GetNum/i.test(l)).slice(0, 5);
+  r.sounds = ['DSDSHTGN', 'DSDBOPN', 'DSDBLOAD', 'DSDBCLS', 'DSVILACT', 'DSSKESWG'].filter(n => !__shell.gameWads.lump(n));
+  const names = new Set(__shell.gameWads.wads[0].lumps.map(l => l.name.slice(0, 4)));
+  r.sprites = ['SHT2', 'SGN2', 'MEGA', 'SKEL', 'VILE', 'CYBR', 'SPID', 'PLSG', 'BFUG'].filter(n => !names.has(n));
+  await t.w(1500);
+  return r;
+}
+"""
+
+PICKUPS = r"""
+async () => {
+  const t = __t, r = {}, eng = __shell.engine, m = eng.mod;
+  // (in the level the FD2 run left: the Randomizer with stand-ins)
+  r.health0 = eng.status()[28];
+  r.mega = m._sharedoom_test_touch(62);
+  r.ssg = m._sharedoom_test_touch(78);
+  for (let i = 0; i < 3 && eng.status()[6] !== 8; i++) {
+    if (await t.until(() => eng.status()[6] === 8, 1500)) break;
+    eng.key(true, 0x33); await t.w(100); eng.key(false, 0x33);   // 3: the super shotgun
+  }
+  r.owned = eng.status()[7 + 8];
+  r.ready = eng.status()[6];
+  await t.w(600);
+  r.shells0 = eng.status()[17];
+  eng.key(true, 0x9d); await t.w(120); eng.key(false, 0x9d);
+  await t.w(1200);
+  r.shells1 = eng.status()[17];
+  return r;
+}
+"""
+
+PLAIN = r"""
+async () => {
+  const t = __t, r = {};
+  await t.game('doom1', 1, 2, {});
+  const eng = __shell.engine;
+  r.args = __shell.current.args;
+  r.status = eng.randoStatus();
+  r.mega = eng.mod._sharedoom_test_touch(62);
+  r.health = eng.status()[28];
+  r.ssgLump = !!__shell.gameWads.lump('SHT2A0');
+  return r;
+}
+"""
+
+NIGHTMARE = r"""
+async () => {
+  const t = __t, r = {};
+  await t.game('doom1', 1, 2, { rando: { seed: 4321 } });
+  const eng = __shell.engine;
+  await t.w(2500);            // (the starting weapon comes up, the view settles)
+  r.spawned = eng.mod._sharedoom_test_spawn(11, 96);
+  await t.w(500);
+  return r;
+}
+"""
+
+MUTATORS = r"""
+async () => {
+  const r = {}, t = __t;
+  const L = await import('/src/shell/screens-local.js');
+  const S = await import('/src/shell/settings.js');
+  const N = await import('/src/online/session.js');
+  const c = await import('/src/shell/catalog.js');
+  // online: decided from the room's game alone, Freedoom 2's art on every node
+  r.online = [N.standinsFor({ iwad: 'doom1', rules: { mutators: 8 } }), N.standinsFor({ iwad: 'doom', rules: { mutators: 2 } }),
+    N.standinsFor({ iwad: 'doom1', rules: { mutators: 4 } }), N.standinsFor({ iwad: 'freedoom2', rules: { mutators: 8 } })];
+  r.onlineSrc = __shell.standinSources(c.IWADS[0], { online: true }).map(s => s.file);
+  r.onlineArgs = N.netArgs({ iwad: 'doom1', episode: 'doom1.e1', map: 1, mode: 'coop', skill: 2, rules: { mutators: 8 } },
+    { host: true, slots: [{ kind: 'human' }], me: [0] });
+  // splitscreen: Super shotguns on Doom Shareware hands out the super shotgun
+  __shell.menu.reset(__shell.menu.stack[0]);
+  await __shell.startLocal(L.localStart({ ...S.settings.local, players: 2, devices: ['kbd', 'pad0'], game: 'doom1:0', map: 1, mode: 'coop', skill: 2, monsters: true, side: false, mutators: 8 }));
+  await t.until(() => __shell.engine?.running && __shell.engine.status()[0] === 0, 20000);
+  await t.w(2000);
+  r.localArgs = __shell.current.args;
+  r.localReady = __shell.engine.status()[6];
+  r.localSsg = __shell.engine.status()[7 + 8];
+  __shell.quitToTitle();
   await t.w(1500);
   return r;
 }
@@ -166,6 +255,7 @@ async () => {
   await t.inLevel();
   r.pool = __shell.engine.randoPool();
   r.status = __shell.engine.randoStatus();
+  r.args = __shell.current.args;
   return r;
 }
 """
@@ -256,6 +346,7 @@ def main():
         check('episodes, then the skill screen', r['epTitle'] == 'Which Episode?' and r['skillTitle'] == 'Choose Skill Level', f"{r['epTitle']} / {r['skillTitle']}")
         sk = [x for x in r['skills'] if x not in ('gap', 'Back')]
         check('the skill screen offers Ultra Nightmare last', len(sk) == 6 and sk[5] in ('Ultra Nightmare!', 'Total mayhem!'), r['skills'])
+        check("a Doom 1 game asks about Doom II's monsters and items", r['prompt1'] is not None and 'Include Doom II monsters and items?' in r['prompt1'], r['prompt1'])
         check('the game runs with the Randomizer', '-sdrando' in r['args'] and r['status'][0] == 1 and r['status'][4] > 0, (r['args'], r['status'][:7]))
         check('Randomizer: no Save/Load Game', 'Save Game' not in r['pause'] and 'Load Game' not in r['pause'], r['pause'])
         check('Randomizer: the seed shows on the pause menu', any(str(x).startswith('Seed ') for x in r['pause']), r['pause'][-1])
@@ -282,9 +373,14 @@ def main():
         check('MAP07: killing the Mancubi lowers the floor', r['map07killed'] > 0 and r['map07floor1'] < r['map07floor0'], (r['map07floor0'], r['map07floor1']))
 
         r = page.evaluate(FD2)
-        check('Doom Shareware asks about Freedoom 2 after the skill', r['skillTitle'] == 'Choose Skill Level' and r['promptTitle'] == 'Randomizer'
-              and 'Include Freedoom 2 monsters and items?' in r['prompt'] and 'Yes' in r['prompt'] and 'No' in r['prompt'], r['prompt'])
-        check('Yes: Doom II types join the pool', r['fd2'] and {MT_VILE, MT_FATSO, MT_BABY, MT_REVENANT} <= set(r['pool']), r['pool'])
+        check('Doom Shareware asks about Doom II after the skill', r['skillTitle'] == 'Choose Skill Level' and r['promptTitle'] == 'Randomizer'
+              and 'Include Doom II monsters and items?' in r['prompt'] and 'Art and sounds from Freedoom: Phase 2' in r['prompt']
+              and 'Yes' in r['prompt'] and 'No' in r['prompt'], r['prompt'])
+        check('Yes: stand-ins from Freedoom 2, -sdstandins', r['standins'] == ['freedoom2.wad'] and '-sdstandins' in r['args'] and r['status'][14] == 1, (r['standins'], r['status'][14]))
+        check('Yes: Doom II types join the pool', {MT_VILE, MT_FATSO, MT_BABY, MT_REVENANT, MT_MEGA, MT_SSG} <= set(r['pool']), r['pool'])
+        check('Yes: registered Doom types join the shareware pool', {MT_CYBORG, MT_SPIDER, MT_PLASMAGUN, MT_BFG9000} <= set(r['pool']), r['pool'])
+        check('Yes: sprites and sounds are in the IWAD', not r['sprites'] and not r['sounds'], (r['sprites'], r['sounds']))
+        check('Yes: no engine errors', not r['log'], r['log'])
         check('Yes: every pooled type has all its frames', r['status'][7] == 0, r['status'][:8])
         extra = [d for d in r['dump'] if d['type'] in (MT_VILE, MT_FATSO, MT_BABY, MT_REVENANT)]
         check('Yes: Doom II monsters are in the level', len(extra) > 0, len(extra))
@@ -295,8 +391,41 @@ def main():
         diff = ImageChops.difference(before, after).convert('L')
         changed_px = sum(1 for v in diff.tobytes() if v > 24)
         check('Yes: a Mancubus draws', changed_px > 2000 and page.evaluate('__shell.engine.running'), changed_px)
+        r = page.evaluate(PICKUPS)
+        check('Yes: the megasphere can be picked up', r['mega'] == 200, (r['health0'], r['mega']))
+        check('Yes: the super shotgun can be picked up and readied', r['ssg'] > 0 and r['owned'] == 1 and r['ready'] == WP_SSG, (r['ssg'], r['owned'], r['ready']))
+        check('Yes: the super shotgun fires (two shells)', r['shells0'] - r['shells1'] == 2, (r['shells0'], r['shells1']))
         r2 = page.evaluate(FD2_NO)
-        check('No: only Doom 1 types', not ({MT_VILE, MT_FATSO, MT_BABY, MT_REVENANT} & set(r2['pool'])) and r2['status'][7] == 0)
+        check('No: only Doom 1 types', not ({MT_VILE, MT_FATSO, MT_BABY, MT_REVENANT, MT_CYBORG} & set(r2['pool'])) and r2['status'][7] == 0)
+        check('No: no stand-ins', '-sdstandins' not in r2['args'] and r2['status'][14] == 0, r2['status'][14])
+        r = page.evaluate(MUTATORS)
+        check('online: stand-ins from the room IWAD and mutators, Freedoom 2 only', r['online'] == [True, True, False, False]
+              and r['onlineSrc'] == ['freedoom2.wad'] and '-sdstandins' in r['onlineArgs'], (r['online'], r['onlineSrc']))
+        check('splitscreen Super shotguns on Doom 1: the super shotgun', '-sdstandins' in r['localArgs'] and r['localSsg'] == 1 and r['localReady'] == WP_SSG,
+              (r['localReady'], r['localSsg']))
+        r = page.evaluate(PLAIN)
+        check('plain Doom 1: no stand-ins, no megasphere, no SSG art', '-sdstandins' not in r['args'] and r['status'][14] == 0
+              and r['mega'] == -2 and r['health'] == 100 and not r['ssgLump'], (r['args'], r['mega'], r['health']))
+
+        # a nightmare monster: PSX Doom's subtractive blend (the scene gets darker where it draws)
+        r = page.evaluate(NIGHTMARE)
+        shot = lambda: Image.open(io.BytesIO(page.locator('#game canvas').first.screenshot())).convert('RGB')
+        base_img = shot()
+        n0 = page.evaluate('__shell.engine.randoStatus()[15]')
+        page.evaluate('__shell.engine.mod._sharedoom_test_trait(1)')
+        time.sleep(0.6)
+        night = shot()
+        n1 = page.evaluate('__shell.engine.mod._sharedoom_test_trait(0), __shell.engine.randoStatus()[15]')
+        time.sleep(0.6)
+        n2 = page.evaluate('__shell.engine.randoStatus()[15]')
+        diff = ImageChops.difference(base_img, night).convert('L')
+        w, h = diff.size
+        mask = [i for i, v in enumerate(diff.tobytes()) if v > 24 and 0.35 * w < i % w < 0.65 * w and 0.25 * h < i // w < 0.8 * h]
+        lum = lambda im: [v for v in im.convert('L').tobytes()]
+        lb, ln = lum(base_img), lum(night)
+        darker = sum(1 for i in mask if ln[i] < lb[i])
+        check('nightmare: drawn with the subtractive blend', r['spawned'] == 1 and n1 > n0 and n2 == n1, (n0, n1, n2))
+        check('nightmare: it looks different, darker than the plain imp', len(mask) > 300 and darker > len(mask) * 0.8, (len(mask), darker))
 
         r = page.evaluate(UN)
         check('UN: Nightmare with -sdun', '-sdun' in r['args'] and r['args'][r['args'].index('-skill') + 1] == '5' and r['un'][0] == 1, r['args'])

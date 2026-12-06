@@ -628,7 +628,8 @@ static void DrawHud(int view, const player_t *p, int px, int py, int pw, int ph,
 
     // messages across the top, as in Doom
     if (sd_views[view].msgtics > 0 && sd_views[view].message[0])
-        DrawMessage(x, top, right, sd_views[view].message);
+        DrawMessage(x, top, right, !big && sd_views[view].brief[0] ?   // narrow: an obituary's short form
+                    sd_views[view].brief : sd_views[view].message);
 #ifdef __EMSCRIPTEN__
     // the online chat's input line, in the first view
     if (view == 0 && sd_chaton)

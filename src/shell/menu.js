@@ -825,7 +825,12 @@ export class Menu {
     }
     const lab = document.createElement('span');
     lab.className = 'lab';
-    if (it.pic && t.pic(it.pic)) lab.append(clone(t.pic(it.pic), S));
+    if (it.pic && t.pic(it.pic)) {
+      // (picPrefix: words in the big font before the picture, e.g. "Ultra " + Nightmare's own)
+      // (in the menus' red, as the skill pictures are; Freedoom's menu font is silver otherwise)
+      if (it.picPrefix) lab.append(clone(t.bigText(it.picPrefix, { color: 'red' }), S));
+      lab.append(clone(t.pic(it.pic), S));
+    }
     else if (big || it.big) lab.append(clone(t.bigText(it.label), S));
     else {
       const lc = small(it.label, it.disabled ? C.off : sel ? C.sel : C.label);

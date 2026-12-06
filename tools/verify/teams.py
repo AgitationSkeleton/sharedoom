@@ -1,6 +1,6 @@
 """Team deathmatch, capture the flag and mutators (after Doom 64 Splitscreen), headless.
 
-    "C:/Program Files/Python313/python.exe" tools/verify/teams.py [--only tdm,ctf,bots,mut,split,choco,online] [--verbose]
+    "C:/Program Files/Python313/python.exe" tools/verify/teams.py [--only tdm,ctf,bots,mut,split,choco,obit,online] [--verbose]
 
 1. tdm     FreeDM MAP01, you and 3 bots, red/blue/red/blue, friendly fire off: the team colours,
            no damage between teammates (from people or bots), damage between teams; the bots
@@ -19,7 +19,11 @@
 5. split   Splitscreen Team DM: player 1 blue, player 2 red, in their colours; the scoreboard
            has team lines.
 6. choco   A Chocolate Doom game (-sdchoco) ignores every team, CTF and mutator rule.
-7. online  Two pages through a local server (wrangler dev on ONLINE_SERVER_PORT, default 8881;
+7. obit    Obituaries (after D64SS's killfeed): FreeDM MAP01 CTF, you (red) and 2 bots (blue).
+           A pickup shows; you kill a bot: the obituary; a pickup doesn't replace it; taking the
+           flag (a CTF message) does, and the next obituary doesn't replace that. Splitscreen:
+           both views show it. Single player: none.
+8. online  Two pages through a local server (wrangler dev on ONLINE_SERVER_PORT, default 8881;
            mock webhook on 8882): CTF with Rocket arena and 2 bots; the lobby shows the teams
            and the joiner switches team; both engines get the same rules and teams, stay in
            step, and a third page dropping in gets the flags in its snapshot.
@@ -261,6 +265,62 @@ async () => {
 }
 """
 
+# Obituaries and the message priority: CTF > obituaries > pickups (engine/src/doom/sd_obit.c)
+OBIT = r"""
+async () => {
+  const t = __t, r = {};
+  const msg = (v = -1) => __shell.engine.mod.UTF8ToString(t.x('sharedoom_test_message', v));
+  await t.start('freedm', 1, { mode: 'ctf', bots: 2, botskill: 0, capturelimit: 0, team: [0, 1, 1, 0] });
+  const blue = t.flag(t.ts(), 1);
+  r.pick1 = t.x('sharedoom_test_pickup', 0);
+  await t.w(200);
+  r.pickmsg = msg();
+  r.kill1 = t.x('sharedoom_test_damage', 0, 1, 1000);
+  await t.w(200);
+  r.obit = msg();
+  r.pick2 = t.x('sharedoom_test_pickup', 0);
+  await t.w(200);
+  r.afterpick = msg();
+  r.warp = t.x('sharedoom_test_warp', 0, blue.hx, blue.hy);
+  await t.w(200);
+  r.ctf = msg();
+  r.kill2 = t.x('sharedoom_test_damage', 0, 2, 1000);
+  await t.w(200);
+  r.afterkill = msg();
+  return r;
+}
+"""
+
+OBIT_SPLIT = r"""
+async () => {
+  const t = __t;
+  const L = await import('/src/shell/screens-local.js');
+  const S = await import('/src/shell/settings.js');
+  __shell.menu.reset(__shell.menu.stack[0]);
+  const st = L.localStart({ ...S.settings.local, players: 2, devices: ['kbd', 'pad0'], game: 'freedm:0', map: 1, mode: 'tdm',
+    teams: [1, 0, 0, 0], bots: 2, botskill: 0, fraglimit: 0, timelimit: 0, mutators: 0 });
+  await __shell.startLocal(st);
+  await t.waitFor(() => __shell.engine?.running && t.gs()[0] === 0 && t.gs()[5] > 5, 30000);
+  await t.w(1000);
+  const msg = (v) => __shell.engine.mod.UTF8ToString(t.x('sharedoom_test_message', v));
+  const teams = t.ts().slice(8, 12);
+  const foe = [0, 1, 2, 3].find((q) => q > 1 && teams[q] !== teams[0]);
+  const kill = t.x('sharedoom_test_damage', 0, foe, 1000);
+  await t.w(200);
+  return { foe, kill, views: [msg(0), msg(1)] };
+}
+"""
+
+OBIT_SINGLE = r"""
+async () => {
+  const t = __t;
+  await t.start('freedoom2', 1, { mode: 'coop', bots: 0 });
+  const kill = t.x('sharedoom_test_damage', 0, 0, 1000);
+  await t.w(300);
+  return { kill, msg: __shell.engine.mod.UTF8ToString(t.x('sharedoom_test_message', -1)), net: t.gs()[4] };
+}
+"""
+
 CHOCO = r"""
 async () => {
   const t = __t;
@@ -399,6 +459,19 @@ def local_tests(page, only):
         check('splitscreen Team DM: teams blue, red; bots balance them', r['teams'] == [1, 0, 0, 1], r)
         check('splitscreen: player 1 blue, player 2 red', r['colours'][:2] == [4, 3], r['colours'])
         check('splitscreen scoreboard: a line per team', sorted(r['rows']) == ['0', '1'], r['rows'])
+    if 'obit' in only:
+        r = page.evaluate(OBIT)
+        obit = lambda m: 'BOT 2' in m.upper() and "PEA SHOOTER" in m.upper()
+        check('a pickup shows its message', r['pick1'] == 1 and r['pickmsg'] != '' and 'BOT' not in r['pickmsg'].upper(), r)
+        check('you kill a bot: its obituary for you', r['kill1'] > 0 and obit(r['obit']), r['obit'])
+        check("a pickup doesn't replace the obituary", r['pick2'] == 1 and r['afterpick'] == r['obit'], (r['pick2'], r['afterpick']))
+        check('a CTF message replaces the obituary', r['warp'] == 1 and 'HAS THE BLUE FLAG' in r['ctf'].upper(), r['ctf'])
+        check("an obituary doesn't replace the CTF message", r['kill2'] > 0 and r['afterkill'] == r['ctf'], (r['kill2'], r['afterkill']))
+        r = page.evaluate(OBIT_SPLIT)
+        check('splitscreen: both views show the obituary',
+              r['kill'] > 0 and all('PEA SHOOTER' in v.upper() for v in r['views']), r)
+        r = page.evaluate(OBIT_SINGLE)
+        check('no obituaries in single player', r['kill'] > 0 and r['net'] == 0 and 'SUICIDES' not in r['msg'].upper(), r)
     if 'choco' in only:
         r = page.evaluate(CHOCO)
         check('Chocolate game: teams, CTF and mutators stay off in the engine', r['raw'][:8] == [0] * 8, r['raw'])
@@ -513,7 +586,7 @@ def online_test(browser, verbose):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--only', default='tdm,ctf,bots,mut,split,choco,online')
+    ap.add_argument('--only', default='tdm,ctf,bots,mut,split,choco,obit,online')
     ap.add_argument('--verbose', action='store_true')
     a = ap.parse_args()
     only = set(a.only.split(','))

@@ -22,9 +22,11 @@ installs on PC and Android and plays offline.
   frags or 10 minutes, with Deathmatch 3.0 rules (weapons stay, items respawn). The maps loop.
 - **Randomizer:** Singleplayer > Randomizer, with PsyDoomX's rules. Every placed monster and
   item can become another; keys, teleport destinations and the Icon of Sin stay. Some monsters
-  get a trait (nightmare, spectre or translucent), the sky and music are rolled, and each
-  level starts with a random weapon. A seed (typed or random) gives the same layout every time.
-  Doom Shareware can add Freedoom 2's monsters and items to the pool.
+  get a trait (nightmare, drawn with PSX Doom's subtractive blend as in PsyDoom; spectre; or
+  translucent), the sky and music are rolled, and each level starts with a random weapon. A
+  seed (typed or random) gives the same layout every time. Doom 1 games can add Doom II's
+  monsters and items to the pool, with art and sounds from your Doom II, Plutonia or TNT, else
+  Freedoom 2.
 - **Ultra Nightmare:** a sixth skill. Nightmare with no saves, and dying restarts the game
   from its first map. Players' deaths stay on the map as dead marines, with their names.
 - **Saves:** 8 pages of 8 slots per game. Load Game is under Singleplayer.
@@ -180,7 +182,9 @@ Crispy Doom and Chocolate Doom is GPL version 2 or later.
 - **Freedoom and FreeDM** by the Freedoom project, BSD license.
 - **LIMEWAR** by Vio. Music: remixes and covers by SilentZorah (ZoraSoft.net).
 - **Bots, team deathmatch, CTF and mutators** from Doom 64 Splitscreen by Vio (GPL 3).
-- **Randomizer** from PsyDoomX by Vio.
+- **Randomizer** from PsyDoomX by Vio. Its nightmare look (PSX Doom's subtractive blend) from
+  PsyDoom by BodbDearg (Darragh Coy), built on PSXDOOM-RE by Erick194 (Erick Vásquez García)
+  (GPL 3).
 - **Touch controls** after Doom Classic for iOS by id Software.
 - **DMXOPL3** by sneakernets (MIT).
 - **SpessaSynth** by Spessasus (Apache 2.0) and **TimGM6mb** by Tim Brechbill (GPL 2).

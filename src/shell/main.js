@@ -21,7 +21,7 @@ import { settings, listeners, update } from './settings.js';
 import { loadTheme, themeName, ditherUrl, clone } from './theme.js';
 import { Menu } from './menu.js';
 import { screens } from './screens.js';
-import { play } from './sound.js';
+import { play, sfxGain } from './sound.js';
 import { Wipe, engineReady } from './wipe.js';
 import { initFullscreen } from './fullscreen.js';
 import { appScreens } from './appscreen.js';
@@ -32,9 +32,10 @@ import { initFavicon } from './favicon.js';
 import { initCrt } from './crt.js';
 import { initGhosts } from './ghosts.js';
 import { initRecords } from './records.js';
-import { buildRandoDoom1 } from '../wad/randopool.js';
+import { buildStandins, DOOM1_GAMES, DOOM2_GAMES } from '../wad/randopool.js';
 import { Saver } from './saver.js';
-import { library, iwadGame } from '../wads/library.js';
+import { library, iwadGame, engineFile } from '../wads/library.js';
+import { IWAD_KINDS } from '../wads/identify.js';
 
 const host = document.getElementById('game');
 const menuEl = document.getElementById('menu');
@@ -54,9 +55,10 @@ const app = {
   keymap: keyRemap(settings),
 };
 
-const uiSound = (name) => settings.uiSounds && play(app.themeData?.sounds[name], settings.sfxVolume / 15);
+const uiSound = (name) => settings.uiSounds && play(app.themeData?.sounds[name], sfxGain(settings.sfxVolume));
 app.menu = new Menu(menuEl, { theme: app.theme, sound: uiSound });
 const S = screens(app);
+app.S = S;                      // (the screens, for tests)
 appScreens(app, S);
 initFullscreen({ playing: () => app.state === 'game' || app.state === 'paused', onChange: () => app.menu.render() });
 initOffline();
@@ -65,15 +67,13 @@ initFavicon(app);         // the page icon: the status-bar face from the loaded 
 initGhosts(app);          // Ultra Nightmare's death ghosts (src/shell/ghosts.js)
 initRecords(app);         // High Scores from games played here (src/shell/records.js)
 
-let randoD1 = null;
-const randoDoom1 = () => (randoD1 ??= Promise.all([wad('doom1.wad'), wad('freedoom2.wad')]).then(([d1, fd2]) => buildRandoDoom1(d1, fd2)));
-
 const touch = new TouchControls(host, {
   settings: () => settings,
   engine: () => app.engine,
   wads: () => app.gameWads,
   smallText: (s, opt) => app.themeData?.smallText(s, opt),
   onMenu: () => pause(),
+  onScoreboard: () => app.scoreboard.toggle(0),
   sound: uiSound,
   saveLayout: (layout) => update({ touchLayout: layout }),
 });
@@ -94,7 +94,10 @@ const input = new DesktopInput(host, {
     if (locked) { setNeedLock(false); return; }
     // A refused lock (e.g. asked from an Esc press) waits for a click; a lock
     // the browser took away (Esc, Alt-Tab) is a pause.
-    if (!error && !intentional && app.hadLock) pause();
+    // (one lost right after resuming is the resuming key's own doing: Esc both closes the pause
+    // menu and, in the browser, ends a pointer lock just taken; that waits for a click instead
+    // of pausing again)
+    if (!error && !intentional && app.hadLock && performance.now() - resumedAt > 800) pause();
     else setNeedLock(true);
   },
 });
@@ -122,8 +125,44 @@ const overlays = new Map();
 /**
  * The IWAD bytes to run. Freedoom-family IWADs take from doom1.wad: the Doom 1
  * look (if on) and Doom's music where Freedoom has the same track (if chosen).
+ * standins: file names to fill a Doom 1 IWAD's missing sprites and sounds from
+ * (src/wad/randopool.js), preferred first.
  */
-function iwadFor(iwad, opts = null, pwads = []) {
+function iwadFor(iwad, opts = null, pwads = [], standins = null) {
+  const base = baseIwad(iwad, opts, pwads);
+  if (!standins?.length) return base;
+  return base.then((bytes) => {
+    if (!standinCache.has(bytes)) standinCache.set(bytes, new Map());
+    const cache = standinCache.get(bytes), key = standins.join('|');
+    if (!cache.has(key)) {
+      cache.set(key, Promise.all(standins.map((f) => wad(f))).then((src) => buildStandins(new Wad(bytes), src)));
+      cache.get(key).catch(() => cache.delete(key));
+    }
+    return cache.get(key);
+  });
+}
+const standinCache = new WeakMap();      // base IWAD bytes -> sources -> Promise<bytes>
+
+/**
+ * Stand-ins for a Doom 1 game: [{ file, game, title }], preferred first, or null for any other
+ * game. Doom II, Plutonia or TNT from the WAD library, then the bundled Freedoom 2; for the
+ * shareware IWAD the library's registered Doom first (its own cyberdemon, plasma rifle...).
+ * Freedoom: Phase 1 without the Doom 1 look takes Freedoom 2's art first (the same style).
+ * Online: Freedoom 2 alone, which every node has, so all build the same IWAD.
+ */
+app.standinSources = (iwad, { online = false } = {}) => {
+  const game = iwad.game || iwad.id;
+  if (!DOOM1_GAMES.includes(game)) return null;
+  const fd2 = { file: 'freedoom2.wad', game: 'freedoom2', title: IWAD_KINDS.freedoom2.title };
+  if (online) return [fd2];
+  const own = library.list({ kind: 'iwad' }).filter((e) => e.commercial);
+  const pick = (g) => own.filter((e) => e.game === g).slice(0, 1).map((e) => ({ file: engineFile(e.sha1), game: g, title: IWAD_KINDS[g].title }));
+  const list = [...(game === 'doom1' ? pick('doom') : []), ...DOOM2_GAMES.flatMap(pick), fd2];
+  if (game === 'freedoom1' && !settings.doom1Overlay) list.unshift(list.pop());
+  return list;
+};
+
+function baseIwad(iwad, opts = null, pwads = []) {
   // (a netgame passes the host's choice: every node must load the same WADs)
   // (Doom's music only comes with the Doom 1 look: without it Freedoom keeps its own)
   const assets = opts ? !!opts.assets : settings.doom1Overlay, music = assets && (opts ? !!opts.music : settings.music === 'doom');
@@ -178,7 +217,7 @@ function viewSize() {
 const wipe = new Wipe(host);
 app.crt = initCrt(app, host);      // Options > Video > CRT filter
 
-async function run({ iwad, files = [], fileEntries = [], args = [], extraFiles = [], wadOpts = null, net = null, melt = true }) {
+async function run({ iwad, files = [], fileEntries = [], args = [], extraFiles = [], wadOpts = null, net = null, melt = true, standins = null }) {
   const ticket = ++app.starting;
   // (back to the menus: no melt of the last game frame, the tiled backdrop shows instead)
   const frozen = melt && wipe.capture(app.engine?.canvas);
@@ -186,7 +225,7 @@ async function run({ iwad, files = [], fileEntries = [], args = [], extraFiles =
   app.engine?.stop();
   app.engine = null;
   // (files: bundled names, or { name, bytes } from the wads library)
-  const [iwadBytes, ...fileBytes] = await Promise.all([iwadFor(iwad, wadOpts, [...files, ...fileEntries]), ...files.map((f) => (typeof f === 'string' ? wadBytes(f) : f.bytes))]);
+  const [iwadBytes, ...fileBytes] = await Promise.all([iwadFor(iwad, wadOpts, [...files, ...fileEntries], standins), ...files.map((f) => (typeof f === 'string' ? wadBytes(f) : f.bytes))]);
   if (iwad.extra) extraFiles = [...extraFiles, ...(await iwad.extra())];   // e.g. chex.deh next to a library chex.wad
   extraFiles = [...extraFiles, ...(await musicFiles())];      // the DMXOPL3 bank (Options > Sound > Music synth)
   if (ticket !== app.starting) return null;          // a newer start won
@@ -231,16 +270,18 @@ app.startGame = async (iwad, ep, skill, opts = {}) => {
   if (settings.theme === 'auto') app.applyTheme();
   const files = ep.files || [];
   const args = gameArgs(iwad, ep, skill, { botSkill: settings.botSkill, ...opts });   // fresh every start
-  // the Randomizer on Doom Shareware with Freedoom 2's monsters and items: one IWAD with both
-  if (opts.rando?.fd2 && iwad.id === 'doom1') iwad = { ...iwad, bytes: await randoDoom1() };
-  app.current = { iwad, files, args, ep,
+  // the Randomizer on a Doom 1 game with Doom II's monsters and items: their art and sounds
+  // go into the IWAD (src/wad/randopool.js)
+  const standins = args.includes('-sdrando') && opts.rando?.standins ? app.standinSources(iwad)?.map((s) => s.file) || null : null;
+  if (standins) args.push('-sdstandins');
+  app.current = { iwad, files, args, ep, standins,
     rando: args.includes('-sdrando') ? { ...opts.rando } : null, un: args.includes('-sdun') };
   app.mouse = true;
-  const eng = await run({ iwad, files, args });
+  const eng = await run({ iwad, files, args, standins });
   if (!eng) return;
   app.ghosts.start(eng, app.current);      // Ultra Nightmare: deaths to the master server, ghosts back
   app.records.start(eng, app.current);     // High Scores
-  app.gameWads = new WadStack([new Wad(await iwadFor(iwad, null, files)), ...(await Promise.all(files.map(wad)))]);
+  app.gameWads = new WadStack([new Wad(await iwadFor(iwad, null, files, standins)), ...(await Promise.all(files.map(wad)))]);
   touch.start();
   pads.start(['any']);
   app.hadLock = false;
@@ -287,13 +328,16 @@ function configureLocal(eng, local) {
 
 app.startLocal = async (local) => {
   setState('game');
-  const { iwad, files, args } = local;
-  app.current = { iwad, files, args, local };
+  const { iwad, files } = local;
+  // mutators that bring Doom II's things into a Doom 1 game: its stand-ins (randopool.js)
+  const standins = local.standins ? app.standinSources(iwad)?.map((s) => s.file) || null : null;
+  const args = standins ? [...local.args, '-sdstandins'] : local.args;
+  app.current = { iwad, files, args, local, standins };
   app.mouse = local.devices.includes('kbd');
-  const eng = await run({ iwad, files, args });
+  const eng = await run({ iwad, files, args, standins });
   if (!eng) return;
   configureLocal(eng, local);
-  app.gameWads = new WadStack([new Wad(await iwadFor(iwad, null, files)), ...(await Promise.all(files.map(wad)))]);
+  app.gameWads = new WadStack([new Wad(await iwadFor(iwad, null, files, standins)), ...(await Promise.all(files.map(wad)))]);
   if (local.devices[0] === 'touch') { touch.start(); touch.setActive(true); } else touch.stop();
   pads.start(local.devices.map((d) => (d.startsWith('pad') ? Number(d.slice(3)) : null)));
   app.hadLock = false;
@@ -306,10 +350,12 @@ app.startNetGame = async ({ iwad, files = [], fileEntries = [], args, wadOpts, n
   setState('game');
   app.current = null;                  // (no asset swaps: every node must keep the same WADs)
   app.netgame = net;
-  const eng = await run({ iwad, files, fileEntries, args, wadOpts, net });
+  // (stand-ins online: Freedoom 2 alone, the same on every node)
+  const standins = wadOpts?.standins ? app.standinSources(iwad, { online: true })?.map((s) => s.file) || null : null;
+  const eng = await run({ iwad, files, fileEntries, args, wadOpts, net, standins });
   if (!eng) return null;
   app.records.start(eng, { iwad, files, args, local: padOwners.length > 1 }, { net: true });   // High Scores (deathmatch)
-  app.gameWads = new WadStack([new Wad(await iwadFor(iwad, wadOpts, [...files, ...fileEntries])), ...(await Promise.all(files.map((f) => (typeof f === 'string' ? wad(f) : new Wad(f.bytes, f.name))))), ...fileEntries.map((f) => new Wad(f.bytes))]);
+  app.gameWads = new WadStack([new Wad(await iwadFor(iwad, wadOpts, [...files, ...fileEntries], standins)), ...(await Promise.all(files.map((f) => (typeof f === 'string' ? wad(f) : new Wad(f.bytes, f.name))))), ...fileEntries.map((f) => new Wad(f.bytes))]);
   pads.start(padOwners);               // (online splitscreen: a pad per local player)
   touch.start();
   app.hadLock = false;
@@ -413,8 +459,10 @@ function pause() {
 
 app.pause = () => pause();
 
+let resumedAt = -1e9;
 app.resume = () => {
   if (app.state !== 'paused') return;
+  resumedAt = performance.now();
   setState('game');
   app.engine?.setPaused(false);
   pads.resume();                // the button that resumed is not a game press
@@ -449,14 +497,14 @@ app.swapAssets = async () => {
     for (let i = 0; i < 40 && !bytes; i++) { await new Promise((r) => setTimeout(r, 50)); bytes = eng.readFile(path); }
   }
   const wasPaused = app.state === 'paused';
-  const { iwad, files, args, local } = app.current;
+  const { iwad, files, args, local, standins = null } = app.current;
   const next = await run(bytes
     // (its own folder, as app.startSaved: the old engine's may have been that one)
-    ? { iwad, files, args: ['-savedir', LOAD_DIR, '-loadgame', String(SWAP_SLOT)], extraFiles: [{ path: `${LOAD_DIR}/doomsav${SWAP_SLOT}.dsg`, bytes }] }
-    : { iwad, files, args });   // no save (e.g. a skirmish, splitscreen): the same game from its start
+    ? { iwad, files, args: ['-savedir', LOAD_DIR, '-loadgame', String(SWAP_SLOT), ...(standins ? ['-sdstandins'] : [])], extraFiles: [{ path: `${LOAD_DIR}/doomsav${SWAP_SLOT}.dsg`, bytes }], standins }
+    : { iwad, files, args, standins });   // no save (e.g. a skirmish, splitscreen): the same game from its start
   if (!next) return;
   if (local) configureLocal(next, local);
-  app.gameWads = new WadStack([new Wad(await iwadFor(iwad, null, files)), ...(await Promise.all(files.map(wad)))]);
+  app.gameWads = new WadStack([new Wad(await iwadFor(iwad, null, files, standins)), ...(await Promise.all(files.map(wad)))]);
   next.setPaused(wasPaused);
 };
 
@@ -507,6 +555,10 @@ function shellAction(id, down, code) {
   if (id === 'scoreboard') {
     // (splitscreen: the board of the player with the keyboard, else player 1's)
     if (down) app.scoreboard.toggle(Math.max(0, app.current?.local?.devices.indexOf('kbd') ?? 0));
+    return undefined;
+  }
+  if (id === 'quicksave' || id === 'quickload') {
+    if (down && app.state === 'game') (id === 'quicksave' ? app.saves?.quickSave() : app.saves?.quickLoad());
     return undefined;
   }
   if (id !== 'sizeup' && id !== 'sizedown') return undefined;
@@ -592,8 +644,10 @@ gm.listeners.add(() => {
 });
 
 // A game that falls back to Doom's demo loop (e.g. after the last level) is over.
+// (and the engine's obituaries get the players' names)
 setInterval(() => {
   if (app.state === 'game' && app.engine?.running && app.engine.status()[0] === 3) app.quitToTitle();
+  app.scoreboard.sendNames();
 }, 500);
 
 // ---- boot ----------------------------------------------------------------

@@ -47,6 +47,7 @@
 #include "sd_mutators.h" // [sharedoom]
 #include "sd_team.h" // [sharedoom]
 #include "sd_un.h" // [sharedoom]
+#include "sd_obit.h" // [sharedoom]
 #endif
 
 
@@ -447,7 +448,7 @@ P_TouchSpecialThing
 	break;
 	
       case SPR_MEGA:
-	if (gamemode != commercial)
+	if (gamemode != commercial && !SD_Standins()) // [sharedoom] stand-ins: Doom II's things
 	    return;
 	player->health = deh_megasphere_health;
 	player->mo->health = player->health;
@@ -902,6 +903,7 @@ P_DamageMobj
     player_t*	player;
     fixed_t	thrust;
     int		temp;
+    const int	obitdamage = damage; // [sharedoom] obituaries: as dealt (telefrags are 10000)
 	
     if ( !(target->flags & MF_SHOOTABLE) )
 	return;	// shouldn't happen...
@@ -1015,6 +1017,9 @@ P_DamageMobj
     target->health -= damage;	
     if (target->health <= 0)
     {
+#ifdef __EMSCRIPTEN__
+	SD_Obituary(target, inflictor, source, obitdamage); // [sharedoom] before CTF's flag drop
+#endif
 	P_KillMobj (source, target);
 	return;
     }

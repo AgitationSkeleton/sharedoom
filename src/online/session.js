@@ -14,7 +14,8 @@
 //   session.end()                 stop our engine (the room's game is over, or the room closed)
 
 import { iwadById, iwadInfo, episodeById, PWADS } from '../shell/catalog.js';
-import { rulesArgs, slotTeams, isTeamMode } from '../shell/rules.js';
+import { rulesArgs, slotTeams, isTeamMode, STANDIN_MUTATORS } from '../shell/rules.js';
+import { DOOM1_GAMES } from '../wad/randopool.js';
 import { cleanFileName } from '../wads/identify.js';
 
 const KIND = { empty: 0, human: 1, bot: 2 };
@@ -53,6 +54,12 @@ export const codeSeed = (code) => [...String(code || '')].reduce((h, c) => (Math
 // argument is a whole number in range, so nothing in it can be read as an option or a file)
 const int = (v, lo, hi, dflt) => (Number.isInteger(v) && v >= lo && v <= hi ? v : dflt);
 
+/**
+ * Mutators that may place Doom II's things in a Doom 1 game: every node adds Freedoom 2's art
+ * and sounds to the IWAD (main.js app.standinSources). Read from the room's game, so all agree.
+ */
+export const standinsFor = (game) => DOOM1_GAMES.includes(game?.iwad) && !!((game.rules?.mutators || 0) & STANDIN_MUTATORS);
+
 export function netArgs(game, { host, slots, me, dropin, code = '' }) {
   const iwad = iwadInfo(game.iwad) || iwadById(game.iwad);
   const map = int(game.map, 1, 99, 1);
@@ -82,6 +89,7 @@ export function netArgs(game, { host, slots, me, dropin, code = '' }) {
   a.push('-sdslots', slots.map((s) => (s.kind === 'human' ? 'h' : s.kind === 'bot' ? 'b' : 'e')).join(''));
   a.push('-sdme', me.join(','));
   if (dropin) a.push('-sdjoin');
+  if (standinsFor(game)) a.push('-sdstandins');
   return a;
 }
 
@@ -147,7 +155,7 @@ export class NetSession {
       files,
       fileEntries,
       args: netArgs(game, { host, slots: m.slots, me, dropin: m.dropin, code: room.code || this.net.code }),
-      wadOpts: { assets: !!game.overlay, music: game.music === 'doom' },
+      wadOpts: { assets: !!game.overlay, music: game.music === 'doom', standins: standinsFor(game) },
       // one local player: any pad; splitscreen: keyboard and mouse for the first, a pad each for
       // the others (the lobby may choose: this.padOwners)
       padOwners: this.padOwners || (me.length > 1 ? me.map((_, i) => (i ? i - 1 : null)) : ['any']),

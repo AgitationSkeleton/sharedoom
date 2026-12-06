@@ -9,7 +9,7 @@
 // or all, and a search on names and maps.
 
 import { clone } from './theme.js';
-import { iwadInfo, mapsOf, IWADS, COMMERCIAL_IWADS } from './catalog.js';
+import { iwadInfo, iwadShort, mapsOf, IWADS, COMMERCIAL_IWADS } from './catalog.js';
 import { serverRoot } from '../online/net.js';
 import { assets } from './lobby/assets.js';
 import { stockIwad } from './lobby/findgame.js';
@@ -118,7 +118,7 @@ export function scoresScreen(app) {
         const txt = (s, color) => clone(t.smallText(String(s).toUpperCase(), { color }), S);
         const late = r.par && r.time > r.par * 35;
         return line(sel, r.iwad, rank, txt, txt(r.name, sel ? 'white' : null), [
-          [txt(`${mapLabel(r.iwad, r.map)} - ${iwadInfo(r.iwad)?.title || r.iwad}`, 'gold'), 'smap'],
+          [txt(`${mapLabel(r.iwad, r.map)} - ${iwadShort(r.iwad)}`, 'gold'), 'smap'],
           [txt(`K${r.kills} I${r.items} S${r.secrets} ${st.table === 'un' ? 'UN' : SKILL[r.skill] || ''}`, 'gray'), 'sstat'],
           [txt(clock(r.time), late ? 'white' : 'green'), 'stime'],
           [txt(r.par ? `Par ${clock(r.par * 35)}` : '', 'gray'), 'spar'],

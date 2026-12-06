@@ -3,7 +3,8 @@
 
 import { IWADS, PWADS, SKILLS, iwadById, gameArgs } from './catalog.js';
 import { settings, update, PAD_ACTIONS, PAD_SET, resetPadBindings, cleanName } from './settings.js';import { GamepadInput } from '../input/gamepad.js';
-import { makeRules, BOT_SKILLS, isTeamMode, teamsOf, slotTeams } from './rules.js';
+import { makeRules, BOT_SKILLS, isTeamMode, teamsOf, slotTeams, STANDIN_MUTATORS } from './rules.js';
+import { DOOM1_GAMES } from '../wad/randopool.js';
 import { mutatorItems, CAPTURE_LIMITS } from './screens-rules.js';
 
 /** Every game a local match can be played on: IWAD episodes and add-ons on each base. */
@@ -37,6 +38,14 @@ export function localMaps(g) {
  * Everything the shell needs to start a local match from a setup
  * (settings.local): engine arguments and each player's device.
  */
+/**
+ * Splitscreen is offered on computers, not on phones and tablets (a touch screen with no mouse or
+ * trackpad): touch drives one player only, so it needs two or more pads on the phone, the views
+ * get tiny, and phones ran out of memory starting it.
+ */
+export const splitscreenAvailable = () =>
+  !(matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches);
+
 export function localStart(setup) {
   const games = localGames();
   const g = games.find((x) => x.key === setup.game) || games[0];
@@ -57,7 +66,9 @@ export function localStart(setup) {
   const args = [...gameArgs(g.iwad, { ...g.ep, map }, setup.skill, { rules }), '-sdlocal', String(n)];
   if (!setup.monsters) args.push('-nomonsters');
   const devices = setup.devices.slice(0, n);
-  return { iwad: g.iwad, files: g.ep.files || [], args, devices, names: setup.names.slice(0, n), side: setup.side };
+  // (mutators that may place Doom II's things: a Doom 1 game gets its stand-ins, main.js)
+  const standins = !!(rules.mutators & STANDIN_MUTATORS) && DOOM1_GAMES.includes(g.iwad.game || g.iwad.id);
+  return { iwad: g.iwad, files: g.ep.files || [], args, devices, names: setup.names.slice(0, n), side: setup.side, standins };
 }
 
 /** Why a setup cannot start, or null. */

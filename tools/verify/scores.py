@@ -139,6 +139,16 @@ async () => {
   await t.w(300);
   r.cheated = __shell.engine.recordStatus()[0];
   r.cheat = await t.finish();
+  // no cheats on Nightmare or Ultra Nightmare: god mode, weapons, the full map, a level warp
+  const typed = async (s) => { for (const ch of s) { __shell.engine.key(true, ch.charCodeAt(0), ch.charCodeAt(0)); await t.w(60); __shell.engine.key(false, ch.charCodeAt(0), ch.charCodeAt(0)); await t.w(60); } };
+  r.nm = {};
+  for (const [label, skill] of [['nightmare', 4], ['un', c.UN_SKILL]]) {
+    await t.game('doom1', 0, 1, skill);
+    const map0 = __shell.engine.scoreboard().map;
+    await typed('iddqd'); await typed('idkfa'); await typed('iddt'); await typed('idclev13');
+    await t.w(1500);
+    r.nm[label] = { cheated: __shell.engine.recordStatus()[0], map: [map0, __shell.engine.scoreboard().map] };
+  }
   // a Randomizer run: nothing recorded
   await t.game('doom1', 0, 3, 2, { rando: { seed: 7 } });
   r.rando = await t.finish();
@@ -199,6 +209,8 @@ def main():
             check('a finished level is recorded', lv['posted'] == 1 and (lv['reply'] or {}).get('ok'), lv)
             check('the Ultra Nightmare finish is recorded', (r['un'].get('reply') or {}).get('ok'), r['un'].get('reply'))
             check('a game with a cheat records nothing', r['cheated'] == 1 and r['cheat']['posted'] == 0, (r['cheated'], r['cheat']))
+            check('no cheats on Nightmare or Ultra Nightmare (IDDQD, IDKFA, IDDT, IDCLEV)',
+                  all(v['cheated'] == 0 and v['map'][0] == v['map'][1] for v in r['nm'].values()), r['nm'])
             check('a Randomizer run records nothing', r['rando']['posted'] == 0, r['rando'])
             check('a name outside the name rules is refused', (r['badName']['reply'] or {}).get('error') == 'name', r['badName'])
             check('a skirmish map is recorded as a deathmatch result', (r['dm']['reply'] or {}).get('ok') and r['dm']['posted'] == 1, r['dm'])

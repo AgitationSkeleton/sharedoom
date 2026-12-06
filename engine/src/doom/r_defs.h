@@ -418,6 +418,7 @@ typedef struct vissprite_s
     // [crispy] color translation table for blood colored by monster class
     byte*			translation;
     fixed_t		sd_yscale; // [sharedoom] drawn at this scale, not scale (CTF flags), if not 0
+    int			sd_blend; // [sharedoom] 1: PSX Doom's subtractive blend (Randomizer nightmares)
 #ifdef CRISPY_TRUECOLOR
     const pixel_t	(*blendfunc)(const pixel_t fg, const pixel_t bg);
 #endif

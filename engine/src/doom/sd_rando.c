@@ -21,7 +21,8 @@
 //    count what things were placed as, and a rolled one calls the special on
 //    death itself (P_KillMobj), as its new death frames may not.
 //  - 1 in 12 rolled monsters gets a trait: nightmare (double health, drawn
-//    dark), spectre (Doom's fuzz) or transparent (Crispy's translucency).
+//    with PSX Doom's subtractive blend), spectre (Doom's fuzz) or transparent
+//    (Crispy's translucency).
 //  - The sky and the level music are rolled too (from what the game has).
 //  - Each level start hands the player one random weapon (chainsaw, shotgun,
 //    super shotgun, chaingun, rocket launcher, plasma rifle, BFG; only what the
@@ -35,7 +36,10 @@
 // xorshift RNG, never P_Random, so the game's randomness is untouched.
 // PSX blend modes become Crispy draw styles (see the traits above).
 // The shareware game cannot use the plasma rifle, BFG or cells, so they are
-// not in its pool (PsyDoomX leaves out what a game cannot draw; same idea).
+// not in its pool (PsyDoomX leaves out what a game cannot draw; same idea),
+// unless the shell added stand-ins (-sdstandins): then a Doom 1 game also has
+// Doom II's things (and shareware all of registered Doom's), with art and
+// sounds from Doom II, Plutonia, TNT or Freedoom 2 (src/wad/randopool.js).
 //
 
 #include <stdint.h>
@@ -49,6 +53,7 @@
 #include "info.h"
 #include "m_argv.h"
 #include "m_misc.h"
+#include "v_trans.h"
 #include "crispy.h"
 #include "p_local.h"
 #include "p_spec.h"
@@ -105,6 +110,22 @@ boolean SD_RandoOn(void)
         }
     }
     return rando_arg && !netgame && !deathmatch && !demoplayback && !demorecording && OnePlayer();
+}
+
+boolean SD_Standins(void)
+{
+    static int on = -1;
+
+    if (on < 0)
+    {
+        on = M_ParmExists("-sdstandins");
+    }
+    return on;
+}
+
+boolean SD_CellWeapons(void)
+{
+    return gamemode != shareware || SD_Standins();
 }
 
 boolean SD_RandoDmThings(void)
@@ -259,7 +280,7 @@ static boolean IsVanillaType(mobjtype_t t)
 // The shareware game cannot select the plasma rifle or BFG; their cells would be no use.
 static boolean IsUnusable(const mobjinfo_t *info)
 {
-    if (gamemode != shareware)
+    if (SD_CellWeapons())
     {
         return false;
     }
@@ -543,7 +564,7 @@ static boolean WeaponUsable(weapontype_t w)
     {
         return false;
     }
-    if ((w == wp_plasma || w == wp_bfg) && gamemode == shareware)
+    if ((w == wp_plasma || w == wp_bfg) && !SD_CellWeapons())
     {
         return false;
     }
@@ -721,11 +742,92 @@ int SD_RandoMusic(int mnum)
     return mnum;
 }
 
+// ---- the nightmare look --------------------------------------------------------------------------
+
+// PSX Doom draws a nightmare thing (MF_BLEND_SUBTRACT) with the GPU's subtractive blend at full
+// opacity: per 5-bit channel, background minus the sector-lit sprite texel, floored at 0. As
+// ported from PsyDoom by BodbDearg (Darragh Coy), itself built on the reverse engineering of
+// PSXDOOM-RE by Erick194 (Erick Vasquez Garcia): simple_gpu/Gpu.cpp colorBlend(Subtract) and
+// game/Doom/Renderer/r_things.cpp (GPL-3.0). Here, for Doom's 256 colors, a 64K table like
+// Crispy's tranmap ([background << 8 | lit texel] -> nearest palette color), drawn with
+// tlcolfunc. Rendering only: nothing the game simulates depends on it.
+
+int sd_nightmare_drawn;
+
+byte *SD_NightmareMap(void)
+{
+    static byte *map;
+
+    if (!map)
+    {
+        byte *pal = W_CacheLumpName("PLAYPAL", PU_STATIC);
+        byte *out;
+        int bg, fg, c;
+
+        map = Z_Malloc(256 * 256, PU_STATIC, 0);
+        out = map;
+        for (bg = 0; bg < 256; bg++)
+        {
+            for (fg = 0; fg < 256; fg++)
+            {
+                int rgb[3];
+
+                for (c = 0; c < 3; c++)
+                {
+                    const int v = (pal[bg * 3 + c] >> 3) - (pal[fg * 3 + c] >> 3);
+
+                    rgb[c] = v > 0 ? v << 3 : 0;
+                }
+                *out++ = V_GetPaletteIndex(pal, rgb[0], rgb[1], rgb[2]);
+            }
+        }
+        W_ReleaseLumpName("PLAYPAL");
+    }
+    return map;
+}
+
+// Tests only: the trait of the thing sharedoom_test_spawn made last.
+static mobj_t *test_spawned;
+
+SD_EXPORT int sharedoom_test_trait(int trait)
+{
+    if (!test_spawned || gamestate != GS_LEVEL || netgame || demoplayback)
+    {
+        return 0;
+    }
+    test_spawned->sd_trait = trait;
+    return 1;
+}
+
+// Tests only: one pickup of a type touched by player 1 at once. Its health afterwards.
+SD_EXPORT int sharedoom_test_touch(int type)
+{
+    mobj_t *pmo = players[consoleplayer].mo;
+    mobj_t *mo;
+
+    if (gamestate != GS_LEVEL || netgame || demoplayback || !pmo || type < 0 || type >= NUMMOBJTYPES)
+    {
+        return -1;
+    }
+    mo = P_SpawnMobj(pmo->x, pmo->y, pmo->z, type);
+    if (mo->flags & MF_SPECIAL)
+    {
+        P_TouchSpecialThing(mo, pmo);
+    }
+    if (mo->thinker.function.acp1 == (actionf_p1) P_MobjThinker && (mo->flags & MF_SPECIAL))
+    {
+        P_RemoveMobj(mo);        // not taken: gone anyway
+        return -2;
+    }
+    return players[consoleplayer].health;
+}
+
 // ---- for the shell and the tests --------------------------------------------------------------------
 
 // [0] on, [1] seed, [2] pool size, [3] things rolled, [4] changed, [5] left as they were,
 // [6] nothing fit, [7] pooled types with a frame missing (always 0), [8] starting weapon,
-// [9] sky texture, [10..12] nightmare / spectre / transparent, [13] music
+// [9] sky texture, [10..12] nightmare / spectre / transparent, [13] music,
+// [14] stand-ins loaded, [15] sprites drawn with the nightmare blend so far
 SD_EXPORT int *sharedoom_rando_status(void)
 {
     static int out[16];
@@ -742,6 +844,8 @@ SD_EXPORT int *sharedoom_rando_status(void)
     }
     stats[7] = bad;
     stats[0] = SD_RandoOn();
+    stats[14] = SD_Standins();
+    stats[15] = sd_nightmare_drawn;
     memcpy(out, stats, sizeof(out));
     return out;
 }
@@ -839,5 +943,6 @@ SD_EXPORT int sharedoom_test_spawn(int type, int dist)
     mo->angle = pmo->angle + ANG180;
     mo->flags &= ~(MF_COUNTKILL | MF_SHOOTABLE | MF_SOLID);
     mo->tics = -1;               // stays in its first frame, does nothing
+    test_spawned = mo;
     return 1;
 }

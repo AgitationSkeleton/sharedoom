@@ -52,6 +52,7 @@
 #include "r_local.h"
 #include "sd_bots.h"
 #include "sd_online.h"
+#include "sd_rando.h"
 #include "sd_rules.h"
 #include "sd_team.h"
 #include "sd_web.h"
@@ -1705,7 +1706,7 @@ static int B_WeaponScore(player_t *pl, weapontype_t w, int dist)
 {
     if (!B_HasAmmo(pl, w))
         return 0;
-    if (gamemode == shareware && (w == wp_plasma || w == wp_bfg))
+    if (!SD_CellWeapons() && (w == wp_plasma || w == wp_bfg))
         return 0;
     switch (w)
     {

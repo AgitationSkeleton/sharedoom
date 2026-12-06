@@ -25,4 +25,14 @@ boolean    SD_NoSaves(void);               // Randomizer or Ultra Nightmare: no 
 
 boolean    SD_CheckBossEnd(mobjtype_t type); // p_enemy.c: CheckBossEnd for this map
 
+// Stand-ins (-sdstandins): the shell put Doom II's (and registered Doom's) art and sounds into
+// a Doom 1 IWAD for the Randomizer or a mutator, so their things work here too: the
+// megasphere can be picked up, the shareware game can use the plasma rifle and BFG.
+boolean    SD_Standins(void);
+boolean    SD_CellWeapons(void);           // the plasma rifle and BFG may be used
+
+// The Randomizer's nightmare monsters: PSX Doom's subtractive blend (r_things.c)
+byte      *SD_NightmareMap(void);          // a tranmap for it, built on first use
+extern int sd_nightmare_drawn;             // sprites drawn with it (tests)
+
 #endif

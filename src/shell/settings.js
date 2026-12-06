@@ -37,6 +37,8 @@ export const ACTIONS = [
   ['sizedown', 'Smaller view / map zoom out', 'Minus', 'NumpadSubtract'],
   ['sizeup', 'Larger view / map zoom in', 'Equal', 'NumpadAdd'],
   ['scoreboard', 'Scoreboard', 'F1'],
+  ['quicksave', 'Quick save', 'F6'],
+  ['quickload', 'Quick load', 'F9'],
 ];
 
 export const SLOTS = 3;
@@ -158,6 +160,8 @@ export const DEFAULTS = Object.freeze({
   touchScheme: 0,            // 0 single thumbpad, 1 dual thumbpad, 2 direction wheel
   touchMoveSize: 128,        // stickMove 64..128
   touchTurnSize: 128,        // stickTurn 64..128
+  touchOpacity: 10,          // the controls' opacity in tenths (1..10)
+  touchScoreboard: false,    // a scoreboard button beside the map button
   tiltMove: 0,               // 0 off, 1..10 -> iOS 120..300
   tiltTurn: 0,               // 0 off, 1..10 -> iOS 1700..3500
   centerSticks: true,
@@ -218,6 +222,13 @@ export function validate(raw) {
   if (r.bindings && !r.bindings.scoreboard) {
     const used = Object.values(r.bindings).some((b) => Array.isArray(b) && b.includes('F1'));
     r.bindings = { ...r.bindings, scoreboard: used ? ['', '', ''] : ['F1', '', ''] };
+  }
+  // Quick save and load came later: F6 and F9 (Doom's own), unless the player already uses them
+  for (const [id, code] of [['quicksave', 'F6'], ['quickload', 'F9']]) {
+    if (r.bindings && !r.bindings[id]) {
+      const used = Object.values(r.bindings).some((b) => Array.isArray(b) && b.includes(code));
+      r.bindings = { ...r.bindings, [id]: used ? ['', '', ''] : [code, '', ''] };
+    }
   }
   // the PsyDoomX / Doom 64 pad layout (PAD_LAYOUT 2) replaces older saved pad bindings
   if (r.padLayout !== PAD_LAYOUT) {
@@ -301,6 +312,8 @@ export function validate(raw) {
     touchScheme: clampInt(r.touchScheme, 0, 2, d.touchScheme),
     touchMoveSize: clampInt(r.touchMoveSize, 64, 128, d.touchMoveSize),
     touchTurnSize: clampInt(r.touchTurnSize, 64, 128, d.touchTurnSize),
+    touchOpacity: clampInt(r.touchOpacity, 1, 10, d.touchOpacity),
+    touchScoreboard: r.touchScoreboard === true,
     // tilt move and tilt turn exclude each other, as on iOS
     tiltMove: clampInt(r.tiltMove, 0, 10, 0),
     tiltTurn: clampInt(r.tiltMove, 0, 10, 0) ? 0 : clampInt(r.tiltTurn, 0, 10, 0),
@@ -329,7 +342,7 @@ export function validate(raw) {
   };
 }
 
-const LAYOUT_SPOTS = ['forwardStick', 'sideStick', 'turnStick', 'turnRotor', 'fire', 'menu', 'map', 'weaponSelect'];
+const LAYOUT_SPOTS = ['forwardStick', 'sideStick', 'turnStick', 'turnRotor', 'fire', 'menu', 'map', 'scores', 'weaponSelect'];
 function cleanLayout(l) {
   if (!l || typeof l !== 'object' || ![0, 1, 2].includes(l.scheme) || typeof l.spots !== 'object') return null;
   const spots = {};

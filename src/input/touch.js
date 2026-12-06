@@ -105,7 +105,7 @@ export class TouchControls {
     this.sprites.clear();
     this.layout(true);
     this.setActive(this.wanted());
-    requestAnimationFrame(this.frame);
+    this.loop();
   }
 
   stop() {
@@ -148,6 +148,8 @@ export class TouchControls {
     const s = this.hooks.settings();
     // iOS uses the small sticks when the display is at least 1024 wide (iPad).
     const base = schemeLayout(s.touchScheme, r.width >= 1024);
+    // the optional scoreboard button, beside the map button (off by default)
+    if (s.touchScoreboard) base.scores = s.touchScheme === 0 ? [72, 24, 48] : [120, 24, 48];
     const custom = s.touchLayout && s.touchLayout.scheme === s.touchScheme ? s.touchLayout.spots : {};
     this.huds = {};
     for (const [name, [cx, cy, size]] of Object.entries(base)) {
@@ -158,7 +160,7 @@ export class TouchControls {
 
   key() {
     const s = this.hooks.settings();
-    return `${s.touchScheme}|${JSON.stringify(s.touchLayout)}`;
+    return `${s.touchScheme}|${s.touchScoreboard ? 1 : 0}|${JSON.stringify(s.touchLayout)}`;
   }
 
   /** iOS SetHudSpot: x, y scale per axis; the size by the smaller ratio. */
@@ -329,9 +331,18 @@ export class TouchControls {
 
   // ---- per-frame update ----------------------------------------------------
 
-  frame() {
-    if (!this.running) return;
+  /** Keep one frame loop going (never two: each would count every touch twice). */
+  loop() {
+    if (this.looping) return;
+    this.looping = true;
     requestAnimationFrame(this.frame);
+  }
+
+  frame() {
+    if (!this.running) { this.looping = false; return; }
+    requestAnimationFrame(this.frame);
+    const op = this.editing ? '1' : String((this.hooks.settings().touchOpacity ?? 10) / 10);
+    if (this.canvas.style.opacity !== op) this.canvas.style.opacity = op;
     for (const t of this.touches.values()) t.stateCount++;
     try {
       if (this.editing) this.drawEditor();
@@ -458,8 +469,10 @@ export class TouchControls {
     this.drawButton(f, 'fire', fire);
     this.drawButton(H.menu, 'menu');
     this.drawButton(H.map, 'map');
+    this.drawButton(H.scores, 'scores');
     if (this.button(H.menu)) this.hooks.onMenu();
     if (this.button(H.map)) eng.automap(true);
+    if (this.button(H.scores)) this.hooks.onScoreboard?.();
   }
 
   automapControls(eng) {
@@ -603,6 +616,13 @@ export class TouchControls {
     g.fillStyle = col;
     if (icon === 'menu') {
       for (let i = -1; i <= 1; i++) g.fillRect(cx - r * 0.42, cy + i * r * 0.3 - r * 0.06, r * 0.84, r * 0.12);
+    } else if (icon === 'scores') {
+      // a table: three rows, a number column
+      for (let i = 0; i < 3; i++) {
+        const ry = cy + (i - 1) * r * 0.36;
+        g.beginPath(); g.moveTo(cx - r * 0.5, ry); g.lineTo(cx + r * 0.15, ry); g.stroke();
+        g.beginPath(); g.arc(cx + r * 0.42, ry, r * 0.07, 0, Math.PI * 2); g.fill();
+      }
     } else if (icon === 'map') {
       g.beginPath();
       g.moveTo(cx - r * 0.45, cy - r * 0.35); g.lineTo(cx - r * 0.15, cy - r * 0.45); g.lineTo(cx + r * 0.15, cy - r * 0.35);
@@ -619,11 +639,11 @@ export class TouchControls {
 
   /** Open the drag-to-place editor over everything; calls done() when closed. */
   edit(done) {
-    this.editing = { done, drag: null };
+    this.editing = { done, drag: null, wasRunning: this.running, wasActive: this.active };
     this.running = true;
     this.layout(true);
     document.body.classList.add('touch-editing');
-    requestAnimationFrame(this.frame);
+    this.loop();
   }
 
   editButtons() {
@@ -673,11 +693,22 @@ export class TouchControls {
   }
 
   closeEditor() {
-    const done = this.editing?.done;
+    const ed = this.editing, done = ed?.done;
     this.editing = null;
     document.body.classList.remove('touch-editing');
     this.clear();
-    if (document.body.dataset.state !== 'game') this.running = false;
+    // Back as they were: a game's controls (opened from its pause menu) keep running in their new
+    // places; from the title menus they stop. (They used to stop whenever the game was paused,
+    // and stayed hidden after resuming until the next game.)
+    if (ed?.wasRunning && document.body.dataset.state !== 'title') {
+      this.running = true;
+      this.touches.clear();
+      this.layout(true);
+      this.setActive(ed.wasActive);
+      this.loop();
+    } else {
+      this.running = false;
+    }
     this.hooks.sound('back');
     done?.();
   }
@@ -704,6 +735,7 @@ export class TouchControls {
     this.drawButton(H.fire, 'fire');
     this.drawButton(H.menu, 'menu');
     this.drawButton(H.map, 'map');
+    this.drawButton(H.scores, 'scores');
     const b = this.editButtons();
     for (const [k, r] of Object.entries(b)) {
       roundRect(g, r.x, r.y, r.w, r.h, 6); g.fillStyle = 'rgba(0,0,0,.5)'; g.fill();

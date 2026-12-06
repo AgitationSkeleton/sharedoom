@@ -121,6 +121,21 @@ async () => {
   const q1 = t.pos();
   r.page2Restored = Math.abs(q1[0] - q0[0]) + Math.abs(q1[1] - q0[1]);
   r.list2 = (await t.list('doom1')).filter(Boolean).map(m => [m.slot, m.d]);
+  // ---- quick save (F6) and quick load (F9): the last slot of the last page
+  await t.w(1000);
+  const k0 = t.pos();
+  await t.tap('F6');
+  await t.until(() => !!__shell.engine.readFile(__shell.engine.savePath(77)), 4000);
+  await t.w(600);
+  r.quick = (await t.list('doom1'))[63];
+  await t.hold('KeyW', 600);
+  const k1 = t.pos();
+  await t.tap('F9');
+  await t.w(1500);
+  const k2 = t.pos();
+  r.quickMoved = Math.abs(k1[0] - k0[0]) + Math.abs(k1[1] - k0[1]);
+  r.quickRestored = Math.abs(k2[0] - k0[0]) + Math.abs(k2[1] - k0[1]);
+  r.quickState = __shell.state;
   // ---- overwrite asks first
   __shell.pause(); await t.w(200);
   await t.pick('Save Game');
@@ -267,6 +282,9 @@ def main():
         check('page 2 slot saves (doomsav11.dsg)', r['page2File'])
         check('page 2 slot loads', r['page2Restored'] <= 1, r['page2Restored'])
         check('page 2 slot listed', [9, 'PAGE TWO'] in r['list2'], r['list2'])
+        check('F6 quick saves to the last slot', bool(r['quick']) and r['quick']['d'] == 'QUICKSAVE', r['quick'])
+        check('F9 quick loads it (the position returns), still playing',
+              r['quickMoved'] > 40 and r['quickRestored'] <= 1 and r['quickState'] == 'game', (r['quickMoved'], r['quickRestored'], r['quickState']))
         check('save screen opens on the newest save', r['opensOnNewest'] == 9, r['opensOnNewest'])
         check('overwrite asks first', r['overwriteAsks'] == 'Overwrite?' and r['afterCancel'] == 'Save Game', f"{r['overwriteAsks']} -> {r['afterCancel']}")
         check('delete asks, then empties the slot', r['deleteAsks'] == 'Delete?' and r['afterDelete'] is None and r['deletedRowEmpty'], r['deleteAsks'])

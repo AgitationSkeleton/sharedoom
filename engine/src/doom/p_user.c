@@ -29,6 +29,7 @@
 
 #include "doomstat.h"
 #include "a11y.h" // [crispy] A11Y
+#include "sd_rando.h" // [sharedoom] SD_CellWeapons
 
 #include "s_sound.h" // [NS] Jump sound etc.
 
@@ -437,7 +438,7 @@ void P_PlayerThink (player_t* player)
 	    //  even if cheated.
 	    if ((newweapon != wp_plasma
 		 && newweapon != wp_bfg)
-		|| (gamemode != shareware) )
+		|| (SD_CellWeapons()) ) // [sharedoom] stand-ins
 	    {
 		player->pendingweapon = newweapon;
 	    }

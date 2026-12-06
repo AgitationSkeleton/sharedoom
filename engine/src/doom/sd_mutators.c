@@ -16,7 +16,8 @@
 // * Rocket Arena: fist and rocket launcher, endless rockets. Placed weapons
 //   become health bonuses, ammo armor bonuses.
 // * Super Shotguns: fist and super shotgun with 20 shells (the shotgun in
-//   Doom 1). Weapons become shells, big ammo boxes of shells.
+//   Doom 1, unless the shell added Doom II's stand-ins: -sdstandins).
+//   Weapons become shells, big ammo boxes of shells.
 // * Slappers Only: fists. Weapons become berserk packs, ammo health bonuses.
 //
 // The loadouts replace the player's weapons on every spawn. The randomizers
@@ -28,6 +29,7 @@
 
 #include "doomdef.h"
 #include "doomstat.h"
+#include "crispy.h"
 #include "info.h"
 #include "p_local.h"
 #include "r_state.h"
@@ -157,8 +159,8 @@ static int Roll(int old, int kinds)
         int k = Kind(i);
         if (k == K_NONE || !(kinds & (1 << k)) || !Have(i))
             continue;
-        if (k == K_WEAPON && gamemode == shareware && (i == MT_MISC28 || i == MT_MISC25))
-            continue;   // plasma and BFG: not in the shareware game
+        if (k == K_WEAPON && !SD_CellWeapons() && (i == MT_MISC28 || i == MT_MISC25))
+            continue;   // plasma and BFG: not in the shareware game (unless stand-ins)
         pool[n] = i;
         wts[n] = weight[k];
         total += wts[n];
@@ -277,7 +279,7 @@ void SD_MutatorLoadout(player_t *pl)
         }
         else if (m & SD_MUT_SSG)
         {
-            w = Have(MT_SUPERSHOTGUN) && gamemode == commercial ? wp_supershotgun : wp_shotgun;
+            w = Have(MT_SUPERSHOTGUN) && crispy->havessg ? wp_supershotgun : wp_shotgun;
             pl->weaponowned[w] = true;
             pl->ammo[am_shell] = 20;
             pl->readyweapon = w;
@@ -292,8 +294,8 @@ void SD_MutatorLoadout(player_t *pl)
 
         for (i = 0; i < 7; i++)
         {
-            if (!Have(thing[i]) || (pick[i] == wp_supershotgun && gamemode != commercial) ||
-                (gamemode == shareware && (pick[i] == wp_plasma || pick[i] == wp_bfg)))
+            if (!Have(thing[i]) || (pick[i] == wp_supershotgun && !crispy->havessg) ||
+                (!SD_CellWeapons() && (pick[i] == wp_plasma || pick[i] == wp_bfg)))
                 continue;
             ok[n++] = pick[i];
         }

@@ -14,6 +14,7 @@ import { SKILLS, iwadInfo } from '../catalog.js';
 import { BOT_SKILLS, RULE_DEFAULTS, TEAMS, TEAM_COLOURS, isTeamMode, teamsOf, slotTeams } from '../rules.js';
 import { rulesItems } from '../screens-rules.js';
 import { assets, PLAYER_RAMPS } from './assets.js';
+import { splitscreenAvailable } from '../screens-local.js';
 import { mapLines, drawMap } from './automap.js';
 import {
   MODES, ACCESS, RULE_MODE, iwadOptions, iwadValue, episodeOptions, mapOptions, mapLump, gameTitle,
@@ -117,7 +118,7 @@ export function lobbyScreen(L) {
       const m = slot.kind === 'human' ? room.members.find((x) => x.id === slot.member) : null;
       const kickable = net.isHost && m && m.id !== net.you && !slot.local;
       const mineExtra = canChange && m && m.id === net.you && slot.local > 0;
-      const join = i === firstFree;
+      const join = i === firstFree && splitscreenAvailable();   // (another local player: not on phones)
       return {
         type: 'custom', cls: 'pslot-row',
         run: kickable ? () => L.kick(m)

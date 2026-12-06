@@ -298,7 +298,7 @@ static boolean WeaponSelectable(weapontype_t weapon)
     // These weapons aren't available in shareware.
 
     if ((weapon == wp_plasma || weapon == wp_bfg)
-     && gamemission == doom && gamemode == shareware)
+     && gamemission == doom && !SD_CellWeapons()) // [sharedoom] stand-ins
     {
         return false;
     }

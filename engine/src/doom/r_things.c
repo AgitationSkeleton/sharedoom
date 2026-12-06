@@ -41,6 +41,7 @@
 #ifdef __EMSCRIPTEN__
 #include "sd_un.h" // [sharedoom]
 #include "sd_team.h" // [sharedoom] the blue team
+#include "sd_rando.h" // [sharedoom] nightmare monsters
 #endif
 
 
@@ -400,6 +401,7 @@ vissprite_t* R_NewVisSprite (void)
     }
     
     vissprite_p->sd_yscale = 0; // [sharedoom]
+    vissprite_p->sd_blend = 0; // [sharedoom]
     vissprite_p++;
     return vissprite_p-1;
 }
@@ -470,6 +472,10 @@ void R_DrawMaskedColumn (column_t* column)
 
 
 
+#if defined(__EMSCRIPTEN__) && !defined(CRISPY_TRUECOLOR)
+static byte *sd_tranmap; // [sharedoom] Crispy's tranmap while a nightmare draws
+#endif
+
 //
 // R_DrawVisSprite
 //  mfloorclip and mceilingclip should also be set.
@@ -503,6 +509,15 @@ R_DrawVisSprite
     {
 	colfunc = transcolfunc;
 	dc_translation = SD_TeamBlueTable();
+    }
+#endif
+#if defined(__EMSCRIPTEN__) && !defined(CRISPY_TRUECOLOR)
+    else if (vis->sd_blend) // [sharedoom] PSX Doom's nightmare look (sd_rando.c SD_NightmareMap)
+    {
+	colfunc = tlcolfunc;
+	sd_tranmap = tranmap;
+	tranmap = SD_NightmareMap();
+	sd_nightmare_drawn++;
     }
 #endif
     else if (vis->mobjflags & MF_TRANSLATION)
@@ -561,6 +576,13 @@ R_DrawVisSprite
     colfunc = basecolfunc;
 #ifdef CRISPY_TRUECOLOR
     blendfunc = I_BlendOverTranmap;
+#endif
+#if defined(__EMSCRIPTEN__) && !defined(CRISPY_TRUECOLOR)
+    if (sd_tranmap) // [sharedoom] Crispy's own translucency map back
+    {
+	tranmap = sd_tranmap;
+	sd_tranmap = NULL;
+    }
 #endif
 }
 
@@ -977,11 +999,18 @@ void R_ProjectSprite (mobj_t* thing)
     }
 
 #ifdef __EMSCRIPTEN__
-    // [sharedoom] the Randomizer's nightmare monsters are drawn dark
+    // [sharedoom] the Randomizer's nightmare monsters: PSX Doom's subtractive blend
+#ifndef CRISPY_TRUECOLOR
+    if (thing->sd_trait == 1 && !vis->translation && vis->colormap[0])
+    {
+	vis->sd_blend = 1;
+    }
+#else
     if (thing->sd_trait == 1 && !vis->translation && vis->colormap[0])
     {
 	vis->translation = cr[CR_DARK];
     }
+#endif
 #endif
 #ifdef CRISPY_TRUECOLOR
     // [crispy] translucent sprites
@@ -1201,6 +1230,7 @@ void R_DrawPSprite (pspdef_t* psp, psprnum_t psprnum) // [crispy] differentiate 
     vis = &avis;
     vis->translation = NULL; // [crispy] no color translation
     vis->sd_yscale = 0; // [sharedoom]
+    vis->sd_blend = 0; // [sharedoom]
     vis->mobjflags = 0;
     // [crispy] weapons drawn 1 pixel too high when player is idle
     vis->texturemid = (BASEYCENTER<<FRACBITS)+FRACUNIT/(2<<crispy->hires)-(psp->sy2-spritetopoffset[lump]);

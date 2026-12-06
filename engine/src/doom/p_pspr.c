@@ -38,6 +38,7 @@
 #include "a11y.h" // [crispy] A11Y
 #include "sd_action.h" // [sharedoom]
 #include "sd_game.h" // [sharedoom]
+#include "sd_rando.h" // [sharedoom] SD_CellWeapons
 
 #define LOWERSPEED		FRACUNIT*6
 #define RAISESPEED		FRACUNIT*6
@@ -223,7 +224,7 @@ boolean P_CheckAmmo (player_t* player)
     {
 	if (player->weaponowned[wp_plasma]
 	    && player->ammo[am_cell]
-	    && (gamemode != shareware) )
+	    && (SD_CellWeapons()) ) // [sharedoom] stand-ins
 	{
 	    player->pendingweapon = wp_plasma;
 	}
@@ -259,7 +260,7 @@ boolean P_CheckAmmo (player_t* player)
 	}
 	else if (player->weaponowned[wp_bfg]
 		 && player->ammo[am_cell]>40
-		 && (gamemode != shareware) )
+		 && (SD_CellWeapons()) ) // [sharedoom] stand-ins
 	{
 	    player->pendingweapon = wp_bfg;
 	}

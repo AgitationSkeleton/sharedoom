@@ -51,7 +51,9 @@ typedef struct
     boolean automap;           // this player's automap is up (splitscreen)
     fixed_t amscale;           // its zoom (0 = not set yet)
     char message[SD_MSGLEN];   // last message for this player
+    char brief[SD_MSGLEN];     // its short form for narrow views (obituaries), or ""
     int msgtics;               // tics left to show it
+    int msgprio;               // its priority (sd_obit.c)
     char name[17];             // player name from the shell
 } sd_view_t;
 

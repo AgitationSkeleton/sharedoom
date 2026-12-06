@@ -31,6 +31,8 @@
 #include "p_local.h"
 #include "crispy.h"
 #include "sd_local.h"
+#include "sd_rando.h"
+#include "sd_obit.h"
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -135,7 +137,7 @@ static boolean Selectable(const player_t *p, weapontype_t w)
     {
         return false;
     }
-    if ((w == wp_plasma || w == wp_bfg) && gamemission == doom && gamemode == shareware)
+    if ((w == wp_plasma || w == wp_bfg) && gamemission == doom && !SD_CellWeapons())
     {
         return false;
     }
@@ -321,17 +323,24 @@ void SD_LocalTicker(void)
     for (i = 0; i < sd_local.count; i++)
     {
         player_t *p = &players[SD_PLAYER(i)];
+        int prio;
 
         if (sd_views[i].msgtics > 0)
         {
             sd_views[i].msgtics--;
         }
+        // CTF > obituaries > the rest: drop an outranked message (chat always shows)
+        prio = SD_MessageGate(p, sd_views[i].msgtics > 0 && !message_dontfuckwithme ?
+                                 sd_views[i].msgprio : SD_MSG_NORMAL);
         if (p->message)
         {
             if (showMessages || message_dontfuckwithme)
             {
+                const char *brief = SD_MessageBrief(p->message);
                 M_StringCopy(sd_views[i].message, p->message, SD_MSGLEN);
+                M_StringCopy(sd_views[i].brief, brief ? brief : "", SD_MSGLEN);
                 sd_views[i].msgtics = HU_MSGTIMEOUT;
+                sd_views[i].msgprio = prio;
             }
             p->message = NULL;      // HU_Ticker must not show it full-screen
         }
@@ -479,7 +488,7 @@ SD_EXPORT int sharedoom_test_weapons(int local)
     }
     for (i = 0; i < NUMWEAPONS; i++)
     {
-        if ((i == wp_plasma || i == wp_bfg) && gamemode == shareware)
+        if ((i == wp_plasma || i == wp_bfg) && !SD_CellWeapons())
         {
             continue;
         }

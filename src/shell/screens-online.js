@@ -9,7 +9,7 @@
 
 import { iwadInfo, PWADS } from './catalog.js';
 import { settings, update } from './settings.js';
-import { play } from './sound.js';
+import { play, sfxGain } from './sound.js';
 import { Online, serverRoot, reasonText, cleanCode, CODE_RE } from '../online/net.js';
 import { library, iwadGame } from '../wads/library.js';
 import { NetSession } from '../online/session.js';
@@ -17,6 +17,7 @@ import { wadsTab } from './screens-wads.js';
 import { lobbyScreen, slotsOf } from './lobby/lobby.js';
 import { findGameScreen } from './lobby/findgame.js';
 import { chocoScreens } from './screens-choco.js';
+import { splitscreenAvailable } from './screens-local.js';
 import { assets, PLAYER_RAMPS } from './lobby/assets.js';
 import { makeGame, finishGame, describeGame, gameTitle, chatSound, netArgs, ACCESS } from './lobby/game.js';
 
@@ -81,7 +82,7 @@ export function onlineScreens(app, S) {
     if (ui.chat.length > 60) ui.chat.shift();
     if (inLobby()) rerender();
   };
-  const sound = (name) => play(assets.sound(net.room?.game || ui.draft.game, name), settings.sfxVolume / 15, name);
+  const sound = (name) => play(assets.sound(net.room?.game || ui.draft.game, name), sfxGain(settings.sfxVolume), name);
   const slotOf = (member) => slotsOf(net.room).findIndex((s) => s.kind === 'human' && s.member === member && !s.local);
 
   const Client = FAKE || Online;
@@ -151,7 +152,7 @@ export function onlineScreens(app, S) {
       { type: 'action', label: 'Join by code', run: () => { ui.status = ''; app.menu.push(joinScreen()); } },
       { type: 'action', label: 'Find game', run: () => { ui.status = ''; app.menu.push(ui.findScreen = findGameScreen(finder)); } },
       { type: 'action', label: 'Chocolate Doom Servers', id: 'choco-servers', run: () => choco.open() },
-      { type: 'action', label: 'Splitscreen', run: () => app.menu.push(S.splitscreen()) },
+      ...(splitscreenAvailable() ? [{ type: 'action', label: 'Splitscreen', run: () => app.menu.push(S.splitscreen()) }] : []),
     ],
   });
 

@@ -231,9 +231,10 @@ export function saveScreens(app, S) {
   async function openSlots(mode, ref, { heading = false, parentRefresh = null } = {}) {
     let list;
     try { list = await saves.list(ref.key); } catch (e) { message('Load Game', 'Saved games are not available: ' + (e.message || e)); return; }
-    // start on the newest save, as Crispy starts on the last slot used
+    // start on the newest save, as Crispy starts on the last slot used (saving: the quick save's
+    // slot aside, so F6 does not move where Save Game opens)
     let newest = -1;
-    list.forEach((m, i) => { if (m && (newest < 0 || m.time > list[newest].time)) newest = i; });
+    list.forEach((m, i) => { if (m && !(mode === 'save' && i === QUICK) && (newest < 0 || m.time > list[newest].time)) newest = i; });
     const st = { page: newest >= 0 ? Math.floor(newest / SLOTS_PER_PAGE) : 0 };
     const refresh = async () => { list = await saves.list(ref.key); fixSel(); menu.render(); };
     const first = heading ? 2 : 1;          // index of the page's first slot
@@ -344,9 +345,30 @@ export function saveScreens(app, S) {
     });
   }
 
+  // ---- quick save and load (F6 / F9): the last slot of the last page ------------
+
+  const QUICK = PAGES * SLOTS_PER_PAGE - 1;
+  const hud = (text) => app.engine?.hudMessage(text, false);
+
+  async function quickSave() {
+    if (!canSaveNow()) { if (plain()) hud("You can't save now."); return; }
+    await doSave(gameRef(app.current), QUICK, 'QUICKSAVE');
+  }
+
+  async function quickLoad() {
+    if (!plain()) return;
+    const ref = gameRef(app.current);
+    let meta = null;
+    try { meta = (await saves.list(ref.key))[QUICK] || null; } catch (e) { meta = null; }
+    if (!meta) { hud('No quick save yet.'); return; }
+    await doLoad(meta);
+  }
+
   return {
     plain,
     canSaveNow,
+    quickSave,
+    quickLoad,
     openSlots,
     /** Pause menu rows: Load Game and Save Game in a plain single-player game, else none. */
     pauseItems: () => (plain() ? [

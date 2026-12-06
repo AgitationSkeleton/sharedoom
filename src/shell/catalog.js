@@ -35,7 +35,7 @@ function DM_EXMY(id, episodes) {
 
 export const IWADS = [
   {
-    id: 'doom1', file: 'doom1.wad', title: 'Doom Shareware', theme: 'doom', format: 'ExMy',
+    id: 'doom1', file: 'doom1.wad', title: 'Doom Shareware', short: 'Doom SW', theme: 'doom', format: 'ExMy',
     episodes: [
       { id: 'doom1.e1', title: 'Knee-Deep in the Dead', episode: 1, map: 1,
         names: ['Hangar', 'Nuclear Plant', 'Toxin Refinery', 'Command Control', 'Phobos Lab', 'Central Processing',
@@ -44,7 +44,7 @@ export const IWADS = [
     ],
   },
   {
-    id: 'freedoom1', file: 'freedoom1.wad', title: 'Freedoom: Phase 1', theme: 'freedoom', format: 'ExMy',
+    id: 'freedoom1', file: 'freedoom1.wad', title: 'Freedoom: Phase 1', short: 'Freedoom 1', theme: 'freedoom', format: 'ExMy',
     episodes: [
       { id: 'freedoom1.e1', title: 'Outpost Outbreak', episode: 1, map: 1 },
       { id: 'freedoom1.e2', title: 'Military Labs', episode: 2, map: 1 },
@@ -54,7 +54,7 @@ export const IWADS = [
     ],
   },
   {
-    id: 'freedoom2', file: 'freedoom2.wad', title: 'Freedoom: Phase 2', theme: 'freedoom', format: 'MAPxx',
+    id: 'freedoom2', file: 'freedoom2.wad', title: 'Freedoom: Phase 2', short: 'Freedoom 2', theme: 'freedoom', format: 'MAPxx',
     episodes: [
       { id: 'freedoom2', title: 'Freedoom: Phase 2', map: 1 },
       { id: 'freedoom2.dm', title: 'Deathmatch', map: 1, deathmatch: true, mapset: Array.from({ length: 30 }, (_, i) => i + 1) },
@@ -77,13 +77,16 @@ export const COMMERCIAL_IWADS = [
     episodes: exmy('doom', ['Knee-Deep in the Dead', 'The Shores of Hell', 'Inferno', 'Thy Flesh Consumed']) },
   { id: 'doom2', file: null, commercial: true, title: 'Doom II', theme: 'doom', format: 'MAPxx',
     episodes: [{ id: 'doom2', title: 'Hell on Earth', map: 1 }, LIMEWAR] },
-  { id: 'plutonia', file: null, commercial: true, title: 'The Plutonia Experiment', theme: 'doom', format: 'MAPxx',
+  { id: 'plutonia', file: null, commercial: true, title: 'The Plutonia Experiment', short: 'Plutonia', theme: 'doom', format: 'MAPxx',
     episodes: [{ id: 'plutonia', title: 'The Plutonia Experiment', map: 1 }] },
-  { id: 'tnt', file: null, commercial: true, title: 'TNT: Evilution', theme: 'doom', format: 'MAPxx',
+  { id: 'tnt', file: null, commercial: true, title: 'TNT: Evilution', short: 'TNT', theme: 'doom', format: 'MAPxx',
     episodes: [{ id: 'tnt', title: 'TNT: Evilution', map: 1 }] },
   { id: 'chex', file: null, commercial: true, title: 'Chex Quest', theme: 'doom', format: 'ExMy',
     episodes: exmy('chex', ['Chex Quest']) },
 ];
+
+/** An IWAD's short name for tight places (High Scores rows): Plutonia, TNT, Freedoom 2... */
+export const iwadShort = (id) => { const w = iwadInfo(id); return w ? w.short || w.title : String(id || ''); };
 
 /** Any IWAD the catalog knows, bundled or commercial (null if unknown). */
 export const iwadInfo = (id) => IWADS.find((w) => w.id === id) || COMMERCIAL_IWADS.find((w) => w.id === id) || null;

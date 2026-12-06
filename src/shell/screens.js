@@ -21,6 +21,7 @@ export function screens(app) {
   const S = {};
   const lib = libraryGames(app, S);     // your own IWADs and PWADs (src/wads/library.js)
   const saves = saveScreens(app, S);    // Save Game / Load Game (screens-saves.js)
+  app.saves = saves;                    // (quick save and load keys: main.js shellAction)
 
   S.main = () => ({
     logo: true,
@@ -86,8 +87,9 @@ export function screens(app) {
   });
 
   // ---- the Randomizer: an IWAD (no deathmatch sets), its episode, the skill, then a game
-  // where every placed thing may become another (engine/src/doom/sd_rando.c). Doom Shareware
-  // asks first whether Freedoom 2's monsters and items join the pool.
+  // where every placed thing may become another (engine/src/doom/sd_rando.c). A Doom 1 game
+  // asks first whether Doom II's monsters and items join the pool (their art and sounds from
+  // the library's Doom II, Plutonia or TNT, else Freedoom 2: app.standinSources).
   let randoSeedText = '';
   S.rando = () => ({
     title: 'Randomizer',
@@ -105,14 +107,17 @@ export function screens(app) {
   };
   const randoStart = (iwad, ep, skill) => {
     const seed = parseSeed(randoSeedText) ?? newSeed();
-    if (iwad.id !== 'doom1') { app.startGame(iwad, ep, skill, { rando: { seed } }); return; }
+    const src = app.standinSources?.(iwad);
+    if (!src) { app.startGame(iwad, ep, skill, { rando: { seed } }); return; }
+    const from = src.find((s) => s.game !== 'doom') || src[0];
     app.menu.push({
       title: 'Randomizer',
       items: [
-        P('Include Freedoom 2 monsters and items?', { center: true }),
+        P('Include Doom II monsters and items?', { center: true }),
+        P(`Art and sounds from ${from.title}`, { center: true }),
         GAP,
-        { type: 'action', label: 'Yes', run: () => app.startGame(iwad, ep, skill, { rando: { seed, fd2: true } }) },
-        { type: 'action', label: 'No', run: () => app.startGame(iwad, ep, skill, { rando: { seed, fd2: false } }) },
+        { type: 'action', label: 'Yes', run: () => app.startGame(iwad, ep, skill, { rando: { seed, standins: true } }) },
+        { type: 'action', label: 'No', run: () => app.startGame(iwad, ep, skill, { rando: { seed, standins: false } }) },
       ],
     });
   };
@@ -150,7 +155,8 @@ export function screens(app) {
       big: true,
       items: [
         ...SKILLS.map((sk, i) => ({ type: 'action', pic: sk.pic, label: sk[family], run: () => go(i) })),
-        { type: 'action', label: UN[family], run: () => go(UN_SKILL) },
+        // Nightmare's own picture after "Ultra" ("Total" before Freedoom's "Mayhem!")
+        { type: 'action', pic: SKILLS[4].pic, picPrefix: family === 'doom' ? 'Ultra ' : 'Total ', label: UN[family], run: () => go(UN_SKILL) },
       ],
       selectIndex: Math.min(settings.lastGame.skill, UN_SKILL),
     };
@@ -366,6 +372,8 @@ export function screens(app) {
       { type: 'toggle', label: 'Ramp turn', get: () => settings.rampTurn, set: (v) => update({ rampTurn: v }) },
       { type: 'toggle', label: 'Auto use', get: () => settings.autoUse, set: (v) => { update({ autoUse: v }); app.touchSettingsChanged(); } },
       { type: 'toggle', label: 'Show controls', get: () => settings.drawControls, set: (v) => update({ drawControls: v }) },
+      { type: 'slider', label: 'Controls opacity', min: 1, max: 10, get: () => settings.touchOpacity, set: (v) => update({ touchOpacity: v }) },
+      { type: 'toggle', label: 'Scoreboard button', get: () => settings.touchScoreboard, set: (v) => update({ touchScoreboard: v }) },
     ],
   });
 
@@ -422,6 +430,8 @@ export function screens(app) {
     P('Crispy Doom by Fabian Greffrath, from Chocolate Doom by Simon Howard and the Doom source by id Software.'),
     H('Bots, teams and CTF'),
     P('From Doom 64 Splitscreen by Vio.'),
+    H('Randomizer'),
+    P('From PsyDoomX by Vio. Nightmare look from PsyDoom by BodbDearg, with PSXDOOM-RE by Erick194.'),
     H('Touch controls'),
     P('Based on Doom Classic for iOS by id Software.'),
     H('Music'),

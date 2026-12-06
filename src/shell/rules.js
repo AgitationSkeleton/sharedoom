@@ -18,6 +18,8 @@ export const MUTATORS = [
   [1, 'Items', 'random'], [2, 'Full', 'random'],
   [4, 'Rocket arena', 'loadout'], [8, 'Super shotguns', 'loadout'], [16, 'Slappers only', 'loadout'],
 ];
+// Mutators that may place Doom II's things: a Doom 1 game then gets stand-ins (src/wad/randopool.js)
+export const STANDIN_MUTATORS = 1 | 2 | 8;
 /** Tick or untick a mutator bit; ticking one clears the others of its group. */
 export function setMutator(bits, bit, on) {
   const group = MUTATORS.find(([b]) => b === bit)?.[2];

@@ -122,11 +122,47 @@ export class Scoreboard {
     });
   }
 
+  // ---- names ------------------------------------------------------------------------------------
+  /** A player slot's name: from the room online, the splitscreen setup, or the player's name. */
+  slotName(d, slot) {
+    const app = this.app;
+    const room = app.netgame ? app.online?.room : null;
+    const local = app.current?.local;
+    const p = d.players[slot];
+    const li = d.locals.indexOf(slot);
+    let name;
+    if (room) {
+      const s = room.slots?.[slot];
+      const m = s?.kind === 'human' ? room.members.find((x) => x.id === s.member) : null;
+      name = s?.name || m?.name || (p.bot ? `Bot ${slot + 1}` : `Player ${slot + 1}`);
+    } else if (p.bot) {
+      name = `Bot ${slot + 1}`;
+    } else if (local?.names?.[li >= 0 ? li : slot]) {
+      name = local.names[li >= 0 ? li : slot];
+    } else {
+      name = li <= 0 ? this.o.settings?.().name || 'Player' : `Player ${slot + 1}`;
+    }
+    return String(name).slice(0, 16);
+  }
+
+  /** Tell the engine every player's name (its obituaries), when one changes. */
+  sendNames() {
+    const eng = this.app.engine;
+    if (!eng?.running || this.app.state !== 'game') return;
+    const d = eng.scoreboard();
+    if (!d) return;
+    if (this.namesFor !== eng) { this.namesFor = eng; this.sentNames = []; }
+    d.players.forEach((p, slot) => {
+      if (!p.ingame) return;
+      const name = this.slotName(d, slot);
+      if (this.sentNames[slot] !== name) { this.sentNames[slot] = name; eng.playerName(slot, name); }
+    });
+  }
+
   // ---- what the board shows -------------------------------------------------------------------
   describe(d) {
     const app = this.app;
     const room = app.netgame ? app.online?.room : null;
-    const local = app.current?.local;
     const dm = d.deathmatch > 0;
     // (the big font has a hyphen now, built from E's bar)
     const mode = d.ctf ? 'CTF' : d.teams ? 'Team DM' : dm ? (d.deathmatch === 2 ? 'AltDeath' : 'Deathmatch') : d.netgame ? 'Co-op' : 'Single player';
@@ -142,21 +178,14 @@ export class Scoreboard {
     d.players.forEach((p, slot) => {
       if (!p.ingame) return;
       const li = d.locals.indexOf(slot);
-      let name, ping = null;
+      let ping = null;
       if (room) {
         const s = room.slots?.[slot];
         const m = s?.kind === 'human' ? room.members.find((x) => x.id === s.member) : null;
-        name = s?.name || m?.name || (p.bot ? `Bot ${slot + 1}` : `Player ${slot + 1}`);
         if (m && !s.local && !p.bot && Number.isFinite(m.rtt)) ping = Math.round(m.rtt);
-      } else if (p.bot) {
-        name = `Bot ${slot + 1}`;
-      } else if (local?.names?.[li >= 0 ? li : slot]) {
-        name = local.names[li >= 0 ? li : slot];
-      } else {
-        name = li <= 0 ? this.o.settings?.().name || 'Player' : `Player ${slot + 1}`;
       }
       rows.push({
-        slot, name: String(name).slice(0, 16), bot: !!p.bot, frags: p.frags, deaths: p.deaths,
+        slot, name: this.slotName(d, slot), bot: !!p.bot, frags: p.frags, deaths: p.deaths,
         kills: p.kills, items: p.items, secrets: p.secrets, dead: !p.alive && d.gamestate === 0, ping,
         you: li >= 0 ? (d.locals.filter((x) => x >= 0).length > 1 ? `P${li + 1}` : 'You') : '',
         team: d.teams ? p.team : -1, caps: p.captures || 0, flag: d.ctf ? p.carrying : 0,

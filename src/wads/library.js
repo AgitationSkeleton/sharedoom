@@ -643,12 +643,28 @@ export function engineFile(hash) {
  * episodes from the IWAD's levels; bundledEpisodes gives the episodes of a
  * non-commercial IWAD ShareDoom also ships (e.g. your own Freedoom copy).
  */
+export function dmEpisode(m) {
+  const have = new Set(m.maps || []);
+  const two = (n) => String(n).padStart(2, '0');
+  let mapset = [];
+  if (m.game === 'doom') mapset = [1, 2, 3, 4].flatMap((e) => [1, 2, 3, 4, 5, 6, 7, 8].map((i) => e * 10 + i)).filter((n) => have.has(`E${Math.floor(n / 10)}M${n % 10}`));
+  else if (['doom2', 'plutonia', 'tnt'].includes(m.game)) mapset = Array.from({ length: 30 }, (_, i) => i + 1).filter((n) => have.has('MAP' + two(n)));
+  if (mapset.length < 2) return null;
+  return m.game === 'doom'
+    ? { id: 'lib:' + m.sha1 + '.dm', title: 'Deathmatch', episode: 1, map: 1, deathmatch: true, mapset }
+    : { id: 'lib:' + m.sha1 + '.dm', title: 'Deathmatch', map: 1, deathmatch: true, mapset };
+}
+
 export function iwadGame(entry, bundledEpisodes = null) {
   const m = metas.get(entry.sha1) || entry;
   const k = IWAD_KINDS[m.game];
   let episodes = EPISODES[m.game] || bundledEpisodes || [{ title: k.title, map: 1 }];
   if (m.game === 'doom') episodes = episodes.filter((ep) => (m.maps || []).includes(`E${ep.episode}M1`));
   if (!episodes.length) episodes = [{ title: k.title, episode: 1, map: 1 }];
+  // A Deathmatch episode as the bundled games have (a skirmish: catalog.js DM_EXMY): this copy's
+  // own maps in rotation, secret ones (ExM9, MAP31/32) out; registered Doom has no episode 4.
+  const dm = dmEpisode(m);
+  if (dm) episodes = [...episodes, dm];
   const g = {
     id: 'lib:' + m.sha1, game: m.game, sha1: m.sha1, library: true, commercial: !!m.commercial,
     file: engineFile(m.sha1), title: m.commercial ? k.title : `${k.title} (your copy)`,

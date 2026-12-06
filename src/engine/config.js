@@ -76,6 +76,10 @@ export function engineVars(s, { width = 800, height = 600 } = {}) {
     // sound: digital effects; music from the chosen synth (OPL3 emulation by default)
     sfx_volume: s.sfxVolume, music_volume: s.musicVolume,
     snd_sfxdevice: 3, snd_channels: 16,
+    // a 2048-sample mixing buffer (~46 ms; Chocolate's 28 ms limit gives 1024): the browser runs
+    // the audio callback on the page's own thread, and a slow frame emptied the smaller one
+    // (crackling in busy maps)
+    snd_maxslicetime_ms: 50,
     ...musicVars(s.musicSynth),
     // mouse
     use_mouse: 1, mouse_sensitivity: s.mouseSensitivity,

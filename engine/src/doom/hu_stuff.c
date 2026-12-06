@@ -54,6 +54,7 @@
 #ifdef __EMSCRIPTEN__
 #include <ctype.h>
 #include "sd_team.h" // [sharedoom] team games
+#include "sd_obit.h" // [sharedoom] message priority
 #endif
 
 //
@@ -118,6 +119,9 @@ static boolean		secret_on;
 
 static hu_stext_t	w_message;
 static int		message_counter;
+#ifdef __EMSCRIPTEN__
+static int		message_prio; // [sharedoom] priority of the shown message (sd_obit.c)
+#endif
 static hu_stext_t	w_secret;
 static int		secret_counter;
 
@@ -1195,6 +1199,9 @@ void HU_Ticker(void)
     int killsum = environmentkills;
     int itemsum = 0;
     int secretsum = 0;
+#ifdef __EMSCRIPTEN__
+    int msgprio;
+#endif
 
     // tick down message counter if message is up
     if (message_counter && !--message_counter)
@@ -1202,6 +1209,12 @@ void HU_Ticker(void)
 	message_on = false;
 	message_nottobefuckedwith = false;
     }
+#ifdef __EMSCRIPTEN__
+    if (!message_on)
+	message_prio = SD_MSG_NORMAL;
+    // [sharedoom] CTF > obituaries > the rest: drop an outranked message (chat always shows)
+    msgprio = SD_MessageGate(plr, message_dontfuckwithme ? SD_MSG_NORMAL : message_prio);
+#endif
 
     if (secret_counter && !--secret_counter)
     {
@@ -1227,6 +1240,14 @@ void HU_Ticker(void)
 	if ((plr->message && !message_nottobefuckedwith)
 	    || (plr->message && message_dontfuckwithme))
 	{
+#ifdef __EMSCRIPTEN__
+	    // [sharedoom] an obituary too wide for the screen: its short form
+	    extern int M_StringWidth(const char *string);
+	    const char *brief = SD_MessageBrief(plr->message);
+	    if (brief && M_StringWidth(plr->message) > ORIGWIDTH + WIDESCREENDELTA - w_message.l[0].x)
+		plr->message = brief;
+	    message_prio = msgprio;
+#endif
 	    HUlib_addMessageToSText(&w_message, 0, plr->message);
 	    plr->message = 0;
 	    message_on = true;
@@ -1665,6 +1686,12 @@ const char *HU_SD_Title(void)
     }
     title[n] = 0;
     return title;
+}
+
+// [sharedoom] Tests: the message on screen, "" if none (sharedoom_test_message).
+const char *HU_SD_Message(void)
+{
+    return message_on ? w_message.l[w_message.cl].l : "";
 }
 
 // [sharedoom] The online chat's input line: the web shell owns the keyboard

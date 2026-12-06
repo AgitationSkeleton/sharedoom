@@ -23,6 +23,13 @@ export const soundListeners = new Set();
  * @param {number} volume 0..1
  * @param {string} [name] the lump name, for soundListeners
  */
+/**
+ * The gain of a sound effect at Doom's volume setting v (0..15), as loud as the engine plays a
+ * centred sound: Chocolate's SDL mixer gives a channel (254 - 128) * (v * 8) / 127 out of 255.
+ * (The menus once played at v / 15: about twice as loud as the game.)
+ */
+export const sfxGain = (v) => ((254 - 128) * v * 8) / 127 / 255;
+
 export function play(snd, volume = 1, name = '') {
   if (name) for (const f of soundListeners) f(name, snd);
   if (!snd || volume <= 0) return;

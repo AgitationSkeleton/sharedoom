@@ -1,10 +1,14 @@
-// The Randomizer's "Doom Shareware with Freedoom 2 monsters and items": doom1.wad with the
-// sprites and sounds of Freedoom: Phase 2 that doom1.wad lacks (Doom II's monsters, the super
-// shotgun, the megasphere...) added to it, as a new IWAD in memory. The engine refuses PWADs
-// on the shareware IWAD, so they go into the IWAD itself; it is still the shareware game
-// (no E2M1, so Crispy sees doom1). Sprites are added as whole sets per sprite name, never mixed
-// with doom1's frames; everything doom1 has stays doom1's. The engine's own states already
-// cover every Doom II type: only the art and sounds were missing.
+// Stand-ins for a Doom 1 game (the Randomizer, and mutators online or in splitscreen): the
+// Doom 1 IWAD with the sprites and sounds it lacks (Doom II's monsters, the super shotgun, the
+// megasphere...; for shareware also registered Doom's cyberdemon, plasma rifle, BFG...) added
+// from other IWADs, as a new IWAD in memory. The engine refuses PWADs on the shareware IWAD,
+// so they go into the IWAD itself; it is still the same game (Crispy sees the same levels).
+//
+// Sources in order of preference, each sprite taken as a whole set per sprite name from the
+// first that has it (never mixed with another WAD's frames), each sound likewise. The base
+// IWAD always wins: only what it lacks is added. The engine's own states already cover every
+// Doom II type: only the art and sounds were missing. -sdstandins tells the engine (sd_rando.c
+// SD_Standins): the megasphere works, shareware may use the plasma rifle and BFG.
 
 import { writeWad } from './overlay.js';
 
@@ -19,21 +23,43 @@ function section(wad, starts, ends) {
   return out;
 }
 
-/** @param {import('./wad.js').Wad} d1 doom1.wad  @param {import('./wad.js').Wad} fd2 freedoom2.wad */
-export function buildRandoDoom1(d1, fd2) {
+const SPRITES = [['S_START', 'SS_START'], ['S_END', 'SS_END']];
+const isSound = (n) => /^D[SP]/.test(n);
+
+/**
+ * @param {import('./wad.js').Wad} base     the Doom 1 IWAD (as it will run, e.g. with the Doom 1 look)
+ * @param {import('./wad.js').Wad[]} sources first = preferred (e.g. doom2.wad, then freedoom2.wad)
+ * @returns {Uint8Array} a new IWAD
+ */
+export function buildStandins(base, sources) {
   const data = (w, i) => w.bytes.subarray(w.lumps[i].pos, w.lumps[i].pos + w.lumps[i].size);
-  const d1Sprites = new Set(section(d1, ['S_START', 'SS_START'], ['S_END', 'SS_END']).map((i) => d1.lumps[i].name.slice(0, 4)));
-  const extraSprites = section(fd2, ['S_START', 'SS_START'], ['S_END', 'SS_END']).filter((i) => !d1Sprites.has(fd2.lumps[i].name.slice(0, 4)));
-  const extraSounds = fd2.lumps.map((l, i) => i).filter((i) => /^DS/.test(fd2.lumps[i].name) && !d1.has(fd2.lumps[i].name));
+  const have = new Set(section(base, ...SPRITES).map((i) => base.lumps[i].name.slice(0, 4)));
+  const sprites = [], sounds = [], soundNames = new Set();
+  for (const w of sources) {
+    const mine = section(w, ...SPRITES).filter((i) => !have.has(w.lumps[i].name.slice(0, 4)));
+    for (const i of mine) sprites.push([w.lumps[i].name, data(w, i)]);
+    for (const i of mine) have.add(w.lumps[i].name.slice(0, 4));
+    w.lumps.forEach((l, i) => {
+      if (l.size > 0 && isSound(l.name) && !base.has(l.name) && !soundNames.has(l.name)) {
+        soundNames.add(l.name);
+        sounds.push([l.name, data(w, i)]);
+      }
+    });
+  }
   const out = [];
   let added = false;
-  d1.lumps.forEach((l, i) => {
-    if (!added && (l.name === 'S_END' || l.name === 'SS_END')) {
-      for (const j of extraSprites) out.push([fd2.lumps[j].name, data(fd2, j)]);
+  base.lumps.forEach((l, i) => {
+    if (!added && SPRITES[1].includes(l.name)) {
+      out.push(...sprites);
       added = true;
     }
-    out.push([l.name, data(d1, i)]);
+    out.push([l.name, data(base, i)]);
   });
-  for (const j of extraSounds) out.push([fd2.lumps[j].name, data(fd2, j)]);
+  out.push(...sounds);
   return writeWad('IWAD', out);
 }
+
+/** Doom 1 games that can take stand-ins: catalog / library game ids. */
+export const DOOM1_GAMES = ['doom1', 'doom', 'freedoom1'];
+/** Commercial Doom II-family IWADs, in order of preference. */
+export const DOOM2_GAMES = ['doom2', 'plutonia', 'tnt'];

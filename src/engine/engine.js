@@ -255,6 +255,8 @@ export class Engine {
   /** Which local player (0-3) has the keyboard and mouse; -1 none. */
   localKeyboard(local) { if (this.running) this.mod._sharedoom_local_keyboard(local); }
   localName(local, name) { if (this.running) this.mod.ccall('sharedoom_local_name', null, ['number', 'string'], [local, name]); }
+  /** A player slot's name for the obituaries (engine/src/doom/sd_obit.c); every node sends the same. */
+  playerName(slot, name) { if (this.running) this.mod.ccall('sharedoom_player_name', null, ['number', 'string'], [slot, name]); }
   /** Two players: side by side instead of top and bottom. */
   splitSide(on) { if (this.running) this.mod._sharedoom_split_side(on ? 1 : 0); }
   /** A local player's gamepad, per tic: ticcmd move units, angleturn, lookdir. */

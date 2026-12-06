@@ -1109,6 +1109,7 @@ AM_Responder
         }
 
         if ((!deathmatch || gameversion <= exe_doom_1_8)
+         && gameskill != sk_nightmare // [sharedoom] no cheats on Nightmare (and so Ultra Nightmare)
          && cht_CheckCheat(&cheat_amap, ev->data2))
         {
             rc = false;

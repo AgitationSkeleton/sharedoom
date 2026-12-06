@@ -53,6 +53,7 @@
 #include "s_sound.h"
 #include "sounds.h"
 #include "sd_bots.h"
+#include "sd_obit.h"
 #include "sd_rules.h"
 #include "sd_team.h"
 #include "w_wad.h"
@@ -203,7 +204,7 @@ static void Announce(const char *text)
     M_StringCopy(msg, text, sizeof(ring[0]));
     for (p = 0; p < MAXPLAYERS; p++)
         if (playeringame[p])
-            players[p].message = msg;
+            SD_Message(p, msg, SD_MSG_CTF);   // over obituaries and pickups (sd_obit.c)
 }
 
 static void SendHome(int t)

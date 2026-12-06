@@ -77,6 +77,7 @@ void ST_createWidgets(void);
 #include "v_trans.h" // [crispy] colored cheat messages
 #ifdef __EMSCRIPTEN__
 #include "sd_record.h" // [sharedoom]
+#include "sd_rando.h" // [sharedoom] SD_CellWeapons
 #endif
 
 extern int screenblocks; // [crispy] for the Crispy HUD
@@ -625,7 +626,7 @@ static boolean WeaponAvailable (int w)
 	if (w == wp_supershotgun && !crispy->havessg)
 	    return false;
 
-	if ((w == wp_bfg || w == wp_plasma) && gamemode == shareware)
+	if ((w == wp_bfg || w == wp_plasma) && !SD_CellWeapons()) // [sharedoom] stand-ins
 	    return false;
 
 	return true;
@@ -1150,7 +1151,8 @@ ST_Responder (event_t* ev)
     }
     
     // 'clev' change-level cheat
-    if (!netgame && cht_CheckCheat(&cheat_clev, ev->data2) && !menuactive) // [crispy] prevent only half the screen being updated
+    // [sharedoom] no level warp on Nightmare (and so Ultra Nightmare) either: no cheats there at all
+    if (!netgame && gameskill != sk_nightmare && cht_CheckCheat(&cheat_clev, ev->data2) && !menuactive) // [crispy] prevent only half the screen being updated
     {
       char		buf[3];
       int		epsd;
@@ -1288,7 +1290,7 @@ ST_Responder (event_t* ev)
       }
     }
     // [crispy] eat up the first digit typed after a cheat expecting two parameters
-    else if (!netgame && cht_CheckCheat(&cheat_clev1, ev->data2) && !menuactive)
+    else if (!netgame && gameskill != sk_nightmare && cht_CheckCheat(&cheat_clev1, ev->data2) && !menuactive)
     {
 	char buf[2];
 
