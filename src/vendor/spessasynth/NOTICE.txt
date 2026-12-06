@@ -1,0 +1,27 @@
+SpessaSynth: the General MIDI music synthesizer (Options > Sound > Music synth).
+Loaded only when that synth is chosen (src/engine/music.js).
+
+spessasynth_processor.min.js
+    spessasynth_lib 4.4.12, dist/spessasynth_processor.min.js from the npm
+    package, unchanged except for its sourceMappingURL line (no map is shipped).
+    It bundles spessasynth_core, fflate and stb-vorbis, as built by the author.
+
+spessasynth_lib.min.js
+    spessasynth_lib 4.4.12 + spessasynth_core 4.4.15 (+ fflate), bundled with
+    esbuild 0.28.2 from this entry module:
+        export { WorkletSynthesizer, Sequencer } from 'spessasynth_lib';
+    esbuild entry.js --bundle --minify --format=esm --legal-comments=eof --target=es2020
+
+Licences
+    spessasynth_lib, spessasynth_core  Copyright (c) Spessasus. Apache License 2.0 (LICENSE).
+        https://github.com/spessasus/spessasynth_lib
+        https://github.com/spessasus/spessasynth_core
+    fflate      Copyright (c) Arjun Barrett. MIT licence (LICENSE.fflate).
+    stb-vorbis  stbvorbis.js by Hajime Hoshi, Apache License 2.0 (LICENSE.stb-vorbis),
+                a build of stb_vorbis by Sean Barrett (public domain / MIT).
+    A waveform table in spessasynth_core comes from OpenMPT (BSD licence, kept at the
+    end of spessasynth_lib.min.js).
+
+The SoundFont is not part of the repository: TimGM6mb (GPL-2, Tim Brechbill,
+David Bolton) is downloaded the first time the synth is chosen and kept in the
+browser (IndexedDB).

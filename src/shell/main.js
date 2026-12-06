@@ -1,0 +1,620 @@
+// ShareDoom shell entry point: owns the screen state and wires the menu,
+// the theme, input and the engine together. The engine's own menus are never
+// used: this shell is the whole front end.
+//
+// States:
+//   title   the attract loop plays (blurred) behind the menu; it gets no input
+//   game    a game runs; the menu is hidden; keys and mouse go to the engine
+//   paused  the pause menu is open over the game (single-player time stops)
+
+import { Engine, preloadEngine } from '../engine/engine.js';
+import { engineConfig, engineVars, applyLive, keyRemap } from '../engine/config.js';
+import { gm, musicFiles } from '../engine/music.js';
+import { wadBytes, wad } from '../storage/wads.js';
+import { WadStack, Wad, toCanvas } from '../wad/wad.js';
+import { buildDoom1Overlay } from '../wad/overlay.js';
+import { TouchControls } from '../input/touch.js';
+import { DesktopInput } from '../input/desktop.js';
+import { GamepadInput } from '../input/gamepad.js';
+import { IWADS, iwadById, gameArgs } from './catalog.js';
+import { settings, listeners, update } from './settings.js';
+import { loadTheme, themeName, ditherUrl, clone } from './theme.js';
+import { Menu } from './menu.js';
+import { screens } from './screens.js';
+import { play } from './sound.js';
+import { Wipe, engineReady } from './wipe.js';
+import { initFullscreen } from './fullscreen.js';
+import { appScreens } from './appscreen.js';
+import { initOffline, offline } from '../offline/offline.js';
+import { Scoreboard } from './scoreboard.js';
+import { initUpdates } from './updates.js';
+import { initFavicon } from './favicon.js';
+import { initCrt } from './crt.js';
+import { initGhosts } from './ghosts.js';
+import { initRecords } from './records.js';
+import { buildRandoDoom1 } from '../wad/randopool.js';
+import { Saver } from './saver.js';
+import { library, iwadGame } from '../wads/library.js';
+
+const host = document.getElementById('game');
+const menuEl = document.getElementById('menu');
+const lockHint = document.getElementById('lockhint');
+
+// ?test pages (automated checks) never take pointer lock: on Windows even a
+// headless browser's lock clips the real cursor.
+const TEST = new URLSearchParams(location.search).has('test');
+
+const app = {
+  state: 'title',
+  engine: null,
+  themeData: null,
+  theme: () => app.themeData,
+  starting: 0,
+  liveVars: null,
+  keymap: keyRemap(settings),
+};
+
+const uiSound = (name) => settings.uiSounds && play(app.themeData?.sounds[name], settings.sfxVolume / 15);
+app.menu = new Menu(menuEl, { theme: app.theme, sound: uiSound });
+const S = screens(app);
+appScreens(app, S);
+initFullscreen({ playing: () => app.state === 'game' || app.state === 'paused', onChange: () => app.menu.render() });
+initOffline();
+initUpdates(app);         // "new version ready" under the main menu
+initFavicon(app);         // the page icon: the status-bar face from the loaded IWAD
+initGhosts(app);          // Ultra Nightmare's death ghosts (src/shell/ghosts.js)
+initRecords(app);         // High Scores from games played here (src/shell/records.js)
+
+let randoD1 = null;
+const randoDoom1 = () => (randoD1 ??= Promise.all([wad('doom1.wad'), wad('freedoom2.wad')]).then(([d1, fd2]) => buildRandoDoom1(d1, fd2)));
+
+const touch = new TouchControls(host, {
+  settings: () => settings,
+  engine: () => app.engine,
+  wads: () => app.gameWads,
+  smallText: (s, opt) => app.themeData?.smallText(s, opt),
+  onMenu: () => pause(),
+  sound: uiSound,
+  saveLayout: (layout) => update({ touchLayout: layout }),
+});
+app.touch = touch;
+app.scoreboard = new Scoreboard(app, { settings: () => settings });   // F1 / a bound pad button during a game
+app.releaseInput = () => input?.releaseAll();
+
+const input = new DesktopInput(host, {
+  engine: () => app.engine,
+  playing: () => app.state === 'game' && !touch.active && !app.saver,   // (the screensaver takes no input)
+  keymap: () => app.keymap,
+  noLock: () => TEST || touch.active,
+  onEscape: () => pause(),
+  chat: (e, down) => !!app.chatKey?.(e, down),       // online chat (src/online/session.js)
+  shellAction: (id, down, code) => shellAction(id, down, code),
+  onLockChange: (locked, intentional, error) => {
+    if (app.state !== 'game' || touch.active) return;
+    if (locked) { setNeedLock(false); return; }
+    // A refused lock (e.g. asked from an Esc press) waits for a click; a lock
+    // the browser took away (Esc, Alt-Tab) is a pause.
+    if (!error && !intentional && app.hadLock) pause();
+    else setNeedLock(true);
+  },
+});
+
+// Gamepads: player 1 in single-player (any pad), one pad per player in splitscreen.
+const pads = new GamepadInput({
+  engine: () => app.engine,
+  playing: () => app.state === 'game' && !app.saver,
+  settings: () => settings,
+  onPause: () => app.pause(),
+  onLost: () => app.pause(),                // a splitscreen player's pad went away
+  onScoreboard: (local) => app.scoreboard.toggle(local),   // (splitscreen: that player's own board)
+  // L3: the pad's always run on/off, said on the HUD
+  onAutorun: () => {
+    update({ padAutorun: !settings.padAutorun });
+    app.engine?.hudMessage?.(settings.padAutorun ? 'Always run ON' : 'Always run OFF', false);
+  },
+  onActivity: () => { if (document.body.classList.contains('need-lock')) setNeedLock(false); },
+});
+app.pads = pads;
+
+// ---- WADs, with the Doom 1 look for Freedoom ---------------------------
+
+const overlays = new Map();
+/**
+ * The IWAD bytes to run. Freedoom-family IWADs take from doom1.wad: the Doom 1
+ * look (if on) and Doom's music where Freedoom has the same track (if chosen).
+ */
+function iwadFor(iwad, opts = null, pwads = []) {
+  // (a netgame passes the host's choice: every node must load the same WADs)
+  // (Doom's music only comes with the Doom 1 look: without it Freedoom keeps its own)
+  const assets = opts ? !!opts.assets : settings.doom1Overlay, music = assets && (opts ? !!opts.music : settings.music === 'doom');
+  if (iwad.bytes) return Promise.resolve(iwad.bytes);     // a library IWAD (online lobby)
+  // (commercial IWADs from the WAD library never get the overlay)
+  if (iwad.commercial || iwad.theme === 'doom' || (!assets && !music)) return wadBytes(iwad.file);
+  // (the game's PWADs: textures built from their patches keep Freedoom's look, e.g. LIMEWAR's skies)
+  const ids = (pwads || []).map((f) => (typeof f === 'string' ? f : `${f.name}:${f.bytes?.length}`));
+  const key = `${iwad.file}|${assets}|${music}|${ids.join(',')}`;
+  if (!overlays.has(key)) {
+    overlays.set(key, Promise.all([wad(iwad.file), wad('doom1.wad'), pwadLumpNames(pwads)])
+      .then(([fd, d1, keepPatches]) => buildDoom1Overlay(fd, d1, { assets, music, keepPatches })));
+    overlays.get(key).catch(() => overlays.delete(key));
+  }
+  return overlays.get(key);
+}
+
+/** Every lump name in a game's PWADs (bundled names, or { name, bytes } from the library). */
+async function pwadLumpNames(pwads) {
+  const names = new Set();
+  for (const f of pwads || []) {
+    const w = typeof f === 'string' ? await wad(f) : new Wad(f.bytes, f.name);
+    for (const l of w.lumps) names.add(l.name);
+  }
+  return names;
+}
+
+/** A full-screen picture lump (e.g. CREDIT) from one IWAD, for credits pages. */
+const pictures = new Map();
+app.picture = (iwadId, lump) => {
+  const key = iwadId + '/' + lump;
+  if (!pictures.has(key)) {
+    pictures.set(key, null);
+    wad(iwadById(iwadId).file).then((w) => {
+      const img = new WadStack([w]).patch(lump);
+      pictures.set(key, img ? toCanvas(img) : null);
+      app.menu.render();
+    });
+  }
+  return pictures.get(key);
+};
+
+// ---- engine lifecycle ---------------------------------------------------
+
+function viewSize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  return { width: Math.round(host.clientWidth * dpr), height: Math.round(host.clientHeight * dpr) };
+}
+
+// Switch engines behind Doom's melt: freeze the current picture, start the
+// next engine, melt once it has drawn its first frames.
+const wipe = new Wipe(host);
+app.crt = initCrt(app, host);      // Options > Video > CRT filter
+
+async function run({ iwad, files = [], fileEntries = [], args = [], extraFiles = [], wadOpts = null, net = null, melt = true }) {
+  const ticket = ++app.starting;
+  // (back to the menus: no melt of the last game frame, the tiled backdrop shows instead)
+  const frozen = melt && wipe.capture(app.engine?.canvas);
+  if (!melt) wipe.hide();
+  app.engine?.stop();
+  app.engine = null;
+  // (files: bundled names, or { name, bytes } from the wads library)
+  const [iwadBytes, ...fileBytes] = await Promise.all([iwadFor(iwad, wadOpts, [...files, ...fileEntries]), ...files.map((f) => (typeof f === 'string' ? wadBytes(f) : f.bytes))]);
+  if (iwad.extra) extraFiles = [...extraFiles, ...(await iwad.extra())];   // e.g. chex.deh next to a library chex.wad
+  extraFiles = [...extraFiles, ...(await musicFiles())];      // the DMXOPL3 bank (Options > Sound > Music synth)
+  if (ticket !== app.starting) return null;          // a newer start won
+  const size = viewSize();
+  const eng = await Engine.start({
+    host,
+    iwad: { name: iwad.file || iwad.id + '.wad', bytes: iwadBytes },
+    files: [...files.map((f, i) => ({ name: typeof f === 'string' ? f : f.name, bytes: fileBytes[i] })), ...fileEntries],   // (fileEntries: {name, bytes}, e.g. a netgame's library WADs)
+    args,
+    config: engineConfig(settings, size),
+    extraFiles,
+    net,
+    onExit: (code, msg) => engineExited(eng, code, msg),
+  });
+  if (ticket !== app.starting) { eng.stop(); return null; }
+  app.engine = eng;
+  app.liveVars = engineVars(settings, size);
+  app.crt.started(eng);
+  // a new engine's canvas is black until it draws: keep it see-through (the tiled backdrop shows)
+  // and fade it in with its first frames
+  eng.canvas?.classList.add('starting');
+  engineReady(eng).then(() => {
+    eng.canvas?.classList.remove('starting');
+    if (frozen && ticket === app.starting) wipe.melt();
+  });
+  return eng;
+}
+
+app.restartTitle = async () => {
+  stopSaver();
+  touch.stop();
+  pads.stop();
+  setState('title');
+  await run({ iwad: iwadById(settings.titleIwad), melt: false });
+};
+
+app.startGame = async (iwad, ep, skill, opts = {}) => {
+  setState('game');
+  // the Auto theme follows the game being played
+  const played = iwad.game || iwad.id;
+  if (settings.lastGame?.iwad !== played) update({ lastGame: { ...settings.lastGame, iwad: played } });
+  if (settings.theme === 'auto') app.applyTheme();
+  const files = ep.files || [];
+  const args = gameArgs(iwad, ep, skill, { botSkill: settings.botSkill, ...opts });   // fresh every start
+  // the Randomizer on Doom Shareware with Freedoom 2's monsters and items: one IWAD with both
+  if (opts.rando?.fd2 && iwad.id === 'doom1') iwad = { ...iwad, bytes: await randoDoom1() };
+  app.current = { iwad, files, args, ep,
+    rando: args.includes('-sdrando') ? { ...opts.rando } : null, un: args.includes('-sdun') };
+  app.mouse = true;
+  const eng = await run({ iwad, files, args });
+  if (!eng) return;
+  app.ghosts.start(eng, app.current);      // Ultra Nightmare: deaths to the master server, ghosts back
+  app.records.start(eng, app.current);     // High Scores
+  app.gameWads = new WadStack([new Wad(await iwadFor(iwad, null, files)), ...(await Promise.all(files.map(wad)))]);
+  touch.start();
+  pads.start(['any']);
+  app.hadLock = false;
+  if (!touch.active) askLock();
+};
+
+// Screensaver (main menu, saver.js): a random level per engine start, watched from a bot. No input
+// reaches the game (Esc, Start or a tap pauses); no saves; never online or in Chocolate mode.
+app.saver = null;
+function stopSaver() { app.saver?.stop(); app.saver = null; }
+app.startSaver = () => {
+  stopSaver();
+  app.saver = new Saver(app, runSaverLevel, {
+    botSkill: () => settings.botSkill,
+    library: () => library.list({ kind: 'iwad' }).map((e) => iwadGame(e, IWADS.find((w) => w.id === e.game)?.episodes)),
+  });
+  return app.saver.next();
+};
+async function runSaverLevel(roll, args) {
+  const saver = app.saver;
+  if (app.state !== 'paused') setState('game');
+  const { iwad, ep } = roll;
+  const files = ep.files || [];
+  app.current = { iwad, files, args, ep, saver: true };      // (no rando, no UN: never ghosts)
+  app.mouse = false;
+  app.ghosts.stop();
+  touch.stop();
+  pads.stop();
+  const eng = await run({ iwad, files, args });
+  if (!eng || app.saver !== saver) return null;
+  if (app.state === 'paused') eng.setPaused(true);
+  app.gameWads = new WadStack([new Wad(await iwadFor(iwad, null, files)), ...(await Promise.all(files.map(wad)))]);
+  return eng;
+}
+
+// Splitscreen (screens-local.js localStart): 2-4 players on this screen.
+// Keyboard and mouse, touch (player 1) or a gamepad per player.
+function configureLocal(eng, local) {
+  const kbd = local.devices.indexOf('kbd');
+  eng.localKeyboard(kbd >= 0 ? kbd : local.devices[0] === 'touch' ? 0 : -1);
+  eng.splitSide(local.side);
+  local.names.forEach((n, i) => eng.localName(i, n));
+}
+
+app.startLocal = async (local) => {
+  setState('game');
+  const { iwad, files, args } = local;
+  app.current = { iwad, files, args, local };
+  app.mouse = local.devices.includes('kbd');
+  const eng = await run({ iwad, files, args });
+  if (!eng) return;
+  configureLocal(eng, local);
+  app.gameWads = new WadStack([new Wad(await iwadFor(iwad, null, files)), ...(await Promise.all(files.map(wad)))]);
+  if (local.devices[0] === 'touch') { touch.start(); touch.setActive(true); } else touch.stop();
+  pads.start(local.devices.map((d) => (d.startsWith('pad') ? Number(d.slice(3)) : null)));
+  app.hadLock = false;
+  if (app.mouse) askLock();
+};
+
+// A netgame (src/shell/screens-online.js): a fresh engine like any game; the
+// room's page decides what follows its end. net: { send, event, exited(code, msg) }.
+app.startNetGame = async ({ iwad, files = [], fileEntries = [], args, wadOpts, net, padOwners = ['any'] }) => {
+  setState('game');
+  app.current = null;                  // (no asset swaps: every node must keep the same WADs)
+  app.netgame = net;
+  const eng = await run({ iwad, files, fileEntries, args, wadOpts, net });
+  if (!eng) return null;
+  app.records.start(eng, { iwad, files, args, local: padOwners.length > 1 }, { net: true });   // High Scores (deathmatch)
+  app.gameWads = new WadStack([new Wad(await iwadFor(iwad, wadOpts, [...files, ...fileEntries])), ...(await Promise.all(files.map((f) => (typeof f === 'string' ? wad(f) : new Wad(f.bytes, f.name))))), ...fileEntries.map((f) => new Wad(f.bytes))]);
+  pads.start(padOwners);               // (online splitscreen: a pad per local player)
+  touch.start();
+  app.hadLock = false;
+  if (!touch.active) askLock();
+  return eng;
+};
+
+// A Chocolate Doom server's game (screens-choco.js): the engine connects first and waits in the
+// server's lobby while the shell's own lobby screen shows (state 'lobby': menus up, no input to
+// the engine); chocoStarted() turns it into a game when the server's GAMESTART arrives. Plain
+// WADs only (no Doom 1 look, no music swap): the server compares the WADs' SHA-1.
+app.startChocoEngine = async ({ iwad, files = [], args, net }) => {
+  setState('lobby');
+  app.current = null;
+  app.netgame = net;
+  touch.stop();
+  pads.stop();
+  return run({ iwad, files, args, wadOpts: { assets: false, music: false }, net, melt: false });
+};
+
+app.chocoStarted = async ({ iwad, files = [] }) => {
+  if (!app.netgame || !app.engine) return;
+  setState('game');
+  app.mouse = true;
+  pads.start(['any']);
+  touch.start();
+  app.hadLock = false;
+  if (!touch.active) askLock();
+  const opts = { assets: false, music: false };
+  app.gameWads = new WadStack([new Wad(await iwadFor(iwad, opts, files)), ...(await Promise.all(files.map(wad)))]);
+};
+
+/** Leave a netgame: tell the others at once, then back to the title loop. */
+app.endNetGame = () => {
+  if (!app.netgame) return;
+  app.netgame = null;
+  app.engine?.netQuit();
+  app.restartTitle();
+};
+
+function engineExited(eng, code, msg) {
+  if (eng !== app.engine) return;
+  app.engine = null;
+  stopSaver();
+  eng.stop();
+  if (app.netgame) {
+    const net = app.netgame;
+    app.netgame = null;
+    app.restartTitle();
+    net.exited?.(code, msg);
+    return;
+  }
+  app.menu.reset(S.main());
+  if (code !== 0) {
+    console.error('engine error:', msg);
+    app.menu.push(S.message('Error', [msg || 'The engine stopped.']));
+  }
+  app.restartTitle();
+}
+
+// ---- pause, resume ---------------------------------------------------------
+
+// While a game run here is paused its frame stands still: show a blurred copy of it in a 2D canvas
+// rather than a CSS blur on the WebGL canvas (GPUs leave specks in a filtered, upscaled WebGL canvas).
+const snap = document.createElement('canvas');
+snap.className = 'pause-snap';
+document.getElementById('game').append(snap);
+function takeSnap() {
+  const src = document.querySelector('#game .engine-canvas');
+  if (!src || !src.width || !src.clientWidth) return false;
+  const w = Math.max(1, Math.round(src.clientWidth / 2)), h = Math.max(1, Math.round(src.clientHeight / 2));
+  snap.width = w; snap.height = h;
+  const g = snap.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+  g.filter = 'blur(1.5px) brightness(.5) saturate(.85)';
+  try { g.drawImage(src, 0, 0, w, h); } catch { return false; }
+  return true;
+}
+function showSnap(on) {
+  document.body.classList.toggle('snap', !!on && takeSnap());
+}
+let snapTimer = 0;
+window.addEventListener('resize', () => {
+  if (!document.body.classList.contains('snap')) return;
+  clearTimeout(snapTimer);
+  snapTimer = setTimeout(() => showSnap(app.state === 'paused'), 700);   // (the engine draws the new size first)
+});
+
+
+function pause() {
+  if (app.state !== 'game') return;
+  input.releaseAll();
+  input.unlock();
+  setNeedLock(false);
+  setState('paused');
+  if (!app.netgame) app.engine?.setPaused(true);   // a netgame's time never stops
+  showSnap(!app.netgame);
+  app.menu.reset(S.pause());
+  app.menu.holdPads();          // the Start press that paused must not pick Resume
+}
+
+app.pause = () => pause();
+
+app.resume = () => {
+  if (app.state !== 'paused') return;
+  setState('game');
+  app.engine?.setPaused(false);
+  pads.resume();                // the button that resumed is not a game press
+  if (!touch.active && app.mouse !== false) askLock();
+};
+
+app.quitToTitle = () => {
+  if (app.netgame) { app.netgame.quit?.(); return; }
+  stopSaver();
+  app.current = null;
+  app.menu.reset(S.main());
+  app.restartTitle();
+};
+
+// The title screen IWAD changed: only the title restarts (a game is left alone).
+app.titleChanged = () => { if (app.state === 'title') app.restartTitle(); };
+
+// The Doom 1 look or the music source changed. The title just restarts; a game
+// is saved, the engine restarted with the new WADs and the save loaded, so
+// play continues where it was (the levels and their textures are the same).
+// (Crispy's file number 90, page 10: outside Save Game's 8 pages of 8 slots, file numbers
+// page * 10 + 0..7, so a swap never overwrites a player's save)
+const SWAP_SLOT = 90;
+app.swapAssets = async () => {
+  if (app.saver && app.state !== 'title') { app.saver.replay(); return; }    // (the screensaver's level starts again)
+  if (app.state === 'title' || !app.current || !app.engine) { if (app.state === 'title') app.restartTitle(); return; }
+  const eng = app.engine;
+  const path = eng.savePath(SWAP_SLOT);
+  try { eng.mod.FS.unlink(path); } catch { /* none yet */ }
+  let bytes = null;
+  if (eng.save(SWAP_SLOT)) {
+    for (let i = 0; i < 40 && !bytes; i++) { await new Promise((r) => setTimeout(r, 50)); bytes = eng.readFile(path); }
+  }
+  const wasPaused = app.state === 'paused';
+  const { iwad, files, args, local } = app.current;
+  const next = await run(bytes
+    // (its own folder, as app.startSaved: the old engine's may have been that one)
+    ? { iwad, files, args: ['-savedir', LOAD_DIR, '-loadgame', String(SWAP_SLOT)], extraFiles: [{ path: `${LOAD_DIR}/doomsav${SWAP_SLOT}.dsg`, bytes }] }
+    : { iwad, files, args });   // no save (e.g. a skirmish, splitscreen): the same game from its start
+  if (!next) return;
+  if (local) configureLocal(next, local);
+  app.gameWads = new WadStack([new Wad(await iwadFor(iwad, null, files)), ...(await Promise.all(files.map(wad)))]);
+  next.setPaused(wasPaused);
+};
+
+// A saved game in a fresh engine (screens-saves.js): the game's WADs with -loadgame. The save
+// goes into its own folder (-savedir), so its path does not depend on the IWAD. args: the saved
+// map's plain start, for an asset swap that cannot save (e.g. the player is dead).
+const LOAD_DIR = '/sdsaves';
+app.startSaved = async (iwad, files, { slot, bytes, args, ep = null }) => {
+  setState('game');
+  const played = iwad.game || iwad.id;
+  if (settings.lastGame?.iwad !== played) update({ lastGame: { ...settings.lastGame, iwad: played } });
+  if (settings.theme === 'auto') app.applyTheme();
+  app.current = { iwad, files, args, ep };
+  app.mouse = true;
+  const eng = await run({ iwad, files, args: ['-savedir', LOAD_DIR, '-loadgame', String(slot)],
+    extraFiles: [{ path: `${LOAD_DIR}/doomsav${slot}.dsg`, bytes }] });
+  if (!eng) return null;
+  app.gameWads = new WadStack([new Wad(await iwadFor(iwad, null, files)), ...(await Promise.all(files.map(wad)))]);
+  touch.start();
+  pads.start(['any']);
+  app.hadLock = false;
+  if (!touch.active) askLock();
+  return eng;
+};
+
+// Take the mouse. Chrome refuses a new lock for a moment after Esc released
+// it; then the game waits behind "click to play" until the next click.
+function askLock() {
+  if (TEST) return;
+  input.lock();
+  setTimeout(() => { if (app.state === 'game' && !input.locked) setNeedLock(true); }, 300);
+}
+
+function setNeedLock(on) {
+  on = on && app.state === 'game' && !touch.active && app.mouse !== false;
+  document.body.classList.toggle('need-lock', on);
+  // single-player waits while the mouse is not captured (a netgame never waits)
+  if (!app.netgame) app.engine?.setPaused(on || app.state === 'paused');
+  if (on && app.themeData) {
+    lockHint.replaceChildren(clone(app.themeData.smallText('CLICK TO PLAY', { color: 'white' }), app.menu.scale));
+  }
+}
+document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) app.hadLock = true; });
+
+// Page actions bound like game keys. The screen size keys zoom the automap
+// while it is open (Doom's own '-' and '=' there), else resize the view.
+function shellAction(id, down, code) {
+  if (id === 'scoreboard') {
+    // (splitscreen: the board of the player with the keyboard, else player 1's)
+    if (down) app.scoreboard.toggle(Math.max(0, app.current?.local?.devices.indexOf('kbd') ?? 0));
+    return undefined;
+  }
+  if (id !== 'sizeup' && id !== 'sizedown') return undefined;
+  const automap = app.engine?.running && app.engine.status()[1];
+  if (automap) return id === 'sizeup' ? 61 : 45;
+  if (down) update({ screenSize: Math.max(3, Math.min(11, settings.screenSize + (id === 'sizeup' ? 1 : -1))) });
+  return undefined;
+}
+
+app.editTouchLayout = () => touch.edit(() => app.menu.render());
+app.touchSettingsChanged = () => { if (touch.active) app.engine?.touchPress(5, settings.autoUse ? 1 : 0); };
+
+// ---- theme ---------------------------------------------------------------
+
+app.applyTheme = async () => {
+  const t = await loadTheme(themeName(settings));
+  if (t === app.themeData) return;
+  app.themeData = t;
+  document.documentElement.dataset.theme = t.name;
+  document.documentElement.style.setProperty('--tile', t.background ? `url(${t.background})` : 'none');
+  app.menu.render();
+};
+
+// ---- state, input --------------------------------------------------------
+
+function setState(s) {
+  app.state = s;
+  if (s === 'title') app.scoreboard?.close();
+  document.body.dataset.state = s;
+  document.body.classList.toggle('menu-open', s !== 'game');
+  if (s !== 'paused') document.body.classList.remove('snap');
+  if (s !== 'game') { setNeedLock(false); requestAnimationFrame(padLoop); }
+}
+
+window.addEventListener('keydown', (e) => {
+  if (touch.editing) {
+    if (e.code === 'Escape' || e.code === 'Enter') { e.preventDefault(); e.stopImmediatePropagation(); touch.closeEditor(); }
+    return;
+  }
+  if (app.state === 'game' && app.saver) {
+    // the screensaver: Esc pauses; other keys do nothing (browser keys still work)
+    if (e.code === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); pause(); }
+    return;
+  }
+  if (app.state === 'game') {
+    // waiting for the mouse: any key (but Esc) takes the lock back
+    if (document.body.classList.contains('need-lock') && e.code !== 'Escape') input.lock();
+    return;                                   // DesktopInput handles play keys
+  }
+  if (app.menu.key(e)) { e.preventDefault(); e.stopImmediatePropagation(); }
+}, { capture: true });
+
+function padLoop(now) {
+  if (app.state === 'game') return;
+  app.menu.pollPads(now);
+  requestAnimationFrame(padLoop);
+}
+
+// The view follows the window: the engine re-sizes its render ("fill" keeps
+// filling) and the menu picks a new pixel scale.
+let resizeTimer = 0;
+new ResizeObserver(() => {
+  app.menu.fit();
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    const { width, height } = viewSize();
+    app.engine?.resize(width, height);
+  }, 120);
+}).observe(host);
+
+// Settings apply at once, also inside a running game.
+listeners.add(() => {
+  app.keymap = keyRemap(settings);
+  if (app.engine?.running) app.liveVars = applyLive(app.engine, settings, app.liveVars, viewSize());
+});
+
+// General MIDI: once its SoundFont is ready (or failed), the running engine switches synth
+// live; the Sound screen shows the download's progress.
+app.music = gm;
+gm.listeners.add(() => {
+  if (app.engine?.running) app.liveVars = applyLive(app.engine, settings, app.liveVars, viewSize());
+  app.menu.render();
+});
+
+// A game that falls back to Doom's demo loop (e.g. after the last level) is over.
+setInterval(() => {
+  if (app.state === 'game' && app.engine?.running && app.engine.status()[0] === 3) app.quitToTitle();
+}, 500);
+
+// ---- boot ----------------------------------------------------------------
+
+async function boot() {
+  document.documentElement.style.setProperty('--dither', ditherUrl());
+  preloadEngine();
+  if (settings.musicSynth === 'gm') gm.load();     // (from the browser's cache, or downloaded again)
+  setState('title');
+  app.menu.fit();
+  await app.applyTheme();
+  app.menu.reset(S.main());
+  document.body.classList.add('ready');
+  await app.restartTitle();
+  window.__shell = app;   // for tests
+  // the title is up: now the service worker may fetch the other WADs
+  setTimeout(() => offline.keepWads(), 3000);
+  app.onlineUI?.fromLink();             // ?join=CODE: straight into that room
+}
+
+boot().catch((e) => {
+  console.error(e);
+  menuEl.textContent = 'ShareDoom could not start: ' + e.message;
+});

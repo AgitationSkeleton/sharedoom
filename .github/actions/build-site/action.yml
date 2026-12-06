@@ -1,0 +1,39 @@
+# The published site, built from source: the engine compiled with Emscripten
+# (tools/build_engine.sh: dist/ is never committed), then tools/build_site.py
+# writes build/site/ (stamped files, service worker list). Used by the App,
+# Pages and Android test workflows, so all three ship the same engine.
+name: Build the site
+description: Compile the engine with emsdk and write build/site/
+inputs:
+  emsdk-version:
+    description: Emscripten release (keep it the one tools/build_engine.ps1 uses locally)
+    default: '7.0.3'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.13'
+    - name: Ninja
+      shell: bash
+      run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build
+    - name: emsdk (cached with its SDL2 ports)
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/emsdk
+        key: emsdk-${{ runner.os }}-${{ inputs.emsdk-version }}
+    - name: Emscripten
+      shell: bash
+      run: |
+        d="$RUNNER_TEMP/emsdk"
+        if [ ! -x "$d/emsdk" ]; then git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$d"; fi
+        "$d/emsdk" install "${{ inputs.emsdk-version }}"
+        "$d/emsdk" activate "${{ inputs.emsdk-version }}"
+    - name: The engine
+      shell: bash
+      run: |
+        . "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+        sh tools/build_engine.sh Release
+    - name: The site
+      shell: bash
+      run: python tools/build_site.py

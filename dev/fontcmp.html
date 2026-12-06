@@ -1,0 +1,17 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{background:#000;margin:10px;color:#888;font:12px monospace}canvas{image-rendering:pixelated;display:block;margin:6px 0 16px}</style></head><body>
+<script type="module">
+import { Wad, WadStack, menuPictureFont, tableFont, smallFont, renderText, toCanvas } from '../src/wad/wad.js';
+import { DOOM_MENU_FONT } from '../src/wad/doomfont.js';
+const s = new WadStack([new Wad(await (await fetch('../wads/doom1.wad')).arrayBuffer())]);
+const f = tableFont(s, DOOM_MENU_FONT), sm = smallFont(s);
+const show = (label, c) => { const d = document.createElement('div'); d.textContent = label; c.style.width = c.width * 6 + 'px'; c.style.height = c.height * 6 + 'px'; document.body.append(d, c); };
+show('original M_NGAME', toCanvas(s.patch('M_NGAME')));
+show('font: New Game', renderText(f, 'New Game', { fallback: sm }));
+show('original M_OPTION', toCanvas(s.patch('M_OPTION')));
+show('font: Options', renderText(f, 'Options', { fallback: sm }));
+show('font: Multiplayer', renderText(f, 'Multiplayer', { fallback: sm }));
+show('font: Singleplayer', renderText(f, 'Singleplayer', { fallback: sm }));
+show('font: ShareDoom', renderText(f, 'ShareDoom', { fallback: sm }));
+show('font: Credits / Freedoom: Phase 2', renderText(f, 'Credits Freedoom: Phase 2', { fallback: sm }));
+window.__done = true;
+</script></body></html>

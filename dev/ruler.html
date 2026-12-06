@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Menu picture ruler</title>
+<style>body { background: #333; color: #ddd; font: 11px monospace; margin: 8px; } canvas { display: block; margin: 2px 0 10px; }</style>
+</head>
+<body>
+<script type="module">
+// Dev tool: menu pictures at 6x with a column ruler, for authoring crop tables.
+// ?wad=doom1&lumps=M_NGAME,M_OPTION
+import { Wad, WadStack, toCanvas } from '../src/wad/wad.js';
+const q = new URLSearchParams(location.search);
+const buf = await (await fetch(`../wads/${q.get('wad') || 'doom1'}.wad`)).arrayBuffer();
+const s = new WadStack([new Wad(buf)]);
+const S = 6;
+for (const name of (q.get('lumps') || 'M_NGAME').split(',')) {
+  const img = s.patch(name);
+  const src = toCanvas(img);
+  const c = document.createElement('canvas');
+  c.width = img.width * S; c.height = img.height * S + 14;
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.fillStyle = '#000'; g.fillRect(0, 0, c.width, img.height * S);
+  g.drawImage(src, 0, 0, c.width, img.height * S);
+  for (let x = 0; x <= img.width; x++) {
+    g.fillStyle = x % 10 === 0 ? '#ff0' : x % 5 === 0 ? '#0cf' : '#555';
+    g.fillRect(x * S, 0, 1, img.height * S + (x % 5 === 0 ? 6 : 3));
+    if (x % 10 === 0) { g.fillStyle = '#ff0'; g.fillText(String(x), x * S + 2, img.height * S + 13); }
+  }
+  const h = document.createElement('div'); h.textContent = `${name} ${img.width}x${img.height}`;
+  document.body.append(h, c);
+}
+window.__done = true;
+</script>
+</body>
+</html>

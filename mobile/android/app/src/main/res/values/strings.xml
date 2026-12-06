@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">ShareDoom</string>
+    <string name="title_activity_main">ShareDoom</string>
+    <string name="package_name">xyz.viosarcade.sharedoom</string>
+    <string name="custom_url_scheme">xyz.viosarcade.sharedoom</string>
+</resources>

@@ -1,0 +1,11 @@
+﻿<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{background:#222;color:#ccc;font:12px monospace;margin:8px}div{display:inline-block;margin:6px;text-align:center}canvas{image-rendering:pixelated;width:128px;height:128px;display:block}</style></head><body>
+<script type="module">
+import { Wad, WadStack, toCanvas } from '../src/wad/wad.js';
+const names = ['FLAT19','FLAT20','FLAT23','FLAT5_4','FLAT5_5','CEIL5_2','CEIL3_5','FLOOR7_1','FLOOR4_8','FLAT1','FLAT14','CRATOP1','CEIL5_1','FLAT3','STEP1','FLOOR0_1','TLITE6_5','FLAT4','GRNLITE1','CONS1_1'];
+for (const f of ['doom1','freedoom2']) {
+  const s = new WadStack([new Wad(await (await fetch(`../wads/${f}.wad`)).arrayBuffer())]);
+  const h = document.createElement('h3'); h.textContent = f; document.body.append(h);
+  for (const n of names) { const img = s.flat(n); if (!img) continue; const d = document.createElement('div'); const c = toCanvas(img); d.append(c, n); document.body.append(d); }
+}
+window.__done = true;
+</script></body></html>

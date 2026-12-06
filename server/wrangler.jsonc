@@ -1,0 +1,35 @@
+// ShareDoom's server (a Cloudflare Worker): the online game's master server (the Lobby Durable
+// Object, one for everyone) and its rooms (a Room Durable Object each, relaying the game's
+// packets between the players' browsers). See README.md. Not deployed until the owner says so.
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "sharedoom-server",
+	"main": "src/index.js",
+	"compatibility_date": "2026-09-01",
+	"observability": {
+		"enabled": true
+	},
+	"durable_objects": {
+		"bindings": [
+			{ "name": "LOBBY", "class_name": "Lobby" },
+			{ "name": "ROOM", "class_name": "Room" },
+			{ "name": "GHOSTS", "class_name": "Ghosts" }
+		]
+	},
+	"migrations": [
+		{ "tag": "v1", "new_sqlite_classes": ["Lobby", "Room"] },
+		{ "tag": "v2", "new_sqlite_classes": ["Ghosts"] }
+	],
+	"vars": {
+		// Pages that may use the server: the site, the desktop client (app://game), the Android
+		// app (https://localhost), and local tests (a trailing :* allows any port).
+		"ALLOWED_ORIGINS": "https://doom.viosarcade.xyz,app://game,https://localhost,http://localhost:*,http://127.0.0.1:*"
+	},
+	// The lobby log goes to a Discord webhook: the DISCORD_WEBHOOK secret
+	// (`wrangler secret put DISCORD_WEBHOOK`), never in this repository.
+	// sharedoomserver.viosarcade.xyz (owner-approved 2026-12-05); workers.dev stays on as well.
+	"routes": [
+		{ "pattern": "sharedoomserver.viosarcade.xyz", "custom_domain": true }
+	],
+	"workers_dev": true
+}

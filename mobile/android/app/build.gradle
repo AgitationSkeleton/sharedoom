@@ -1,0 +1,79 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace = "xyz.viosarcade.sharedoom"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "xyz.viosarcade.sharedoom"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        // (the release's: .github/workflows/app.yml passes -PversionCode=<run number>
+        // and -PversionName=<the release's version>)
+        versionCode((project.findProperty('versionCode') ?: '1') as Integer)
+        versionName((project.findProperty('versionName') ?: '0.1.0') as String)
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    // The release key, from the environment (the workflow's secrets; mobile/README.md).
+    // An update must be signed with the same key as the app it replaces. Without
+    // SHAREDOOM_KEYSTORE a release build is left unsigned.
+    signingConfigs {
+        release {
+            if (System.getenv('SHAREDOOM_KEYSTORE')) {
+                storeFile file(System.getenv('SHAREDOOM_KEYSTORE'))
+                storePassword System.getenv('SHAREDOOM_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('SHAREDOOM_KEY_ALIAS')
+                keyPassword System.getenv('SHAREDOOM_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (System.getenv('SHAREDOOM_KEYSTORE')) signingConfig signingConfigs.release
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+// Launcher icons with Doomguy's face, drawn at build time from doom1.wad
+// (tools/gen_icons.py, run by mobile/web.mjs: npm run sync) into a gitignored
+// folder, layered over src/main/res (whose neutral icons stay as they are).
+def faceRes = file('src/sharedoom/res')
+if (faceRes.isDirectory()) {
+    android.sourceSets.debug.res.srcDirs += faceRes
+    android.sourceSets.release.res.srcDirs += faceRes
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

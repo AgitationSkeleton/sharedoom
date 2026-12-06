@@ -1,0 +1,1681 @@
+//
+// [sharedoom] Online games through the web shell's room.
+//
+// Chocolate Doom's net client/server cannot add a player to a running game,
+// and the room's WebSocket relay is reliable and ordered, so none of its
+// acks, resends and clock sync is needed. An online game runs this lockstep
+// instead (net_web.c is only the pipe to the shell; Chocolate's net code is
+// not used online):
+//
+// * The host's engine is the clock. Every 1/35 s it makes the next tic: the
+//   ticcmd of every human slot (its own local players' and, from a queue,
+//   each member's), plus any slot changes, and sends the tic to everyone
+//   (room peer 255). Every node runs exactly the host's tics, so the
+//   simulation is the same everywhere. A member whose ticcmds are late does
+//   not stall the others: its slot gets its last movement without turning
+//   or new presses, and a queue that has grown is merged (turns add up).
+// * Members build ticcmds for their local players on their own clock and
+//   send them to the host (peer 0). Bots run on every node (sd_bots.c).
+// * Slot changes (a joiner takes a slot, a leaver's slot gets a bot or
+//   empties, the bot quota changes) are tic-stamped events in the tic
+//   message, applied before that tic on every node, only during a level.
+//   The host's shell says which slots it wants (sharedoom_online_want, from
+//   the room's state); the engine turns the difference into events once the
+//   joiner's engine is up.
+// * A drop-in joiner starts its engine (-sdjoin), says hello, and waits.
+//   The host gives it its slots at the next tic boundary in a level and,
+//   after that tic, sends it a snapshot: Crispy's savegame (P_Archive*)
+//   written into memory, plus what a savegame leaves out but the lockstep
+//   needs (game tic, random index, bot state, thinker order, blockmap and
+//   sector link order, starts, body queue...). The joiner loads it and runs
+//   the tics that follow; nobody else waits for more than the moment the
+//   host takes to write it.
+// * Every second the host puts a hash of the game state into a tic; nodes
+//   compare it with their own (sharedoom_net_status()[7] counts desyncs).
+//
+// Packets (all integers little endian):
+//   'H' hello  node -> host  [nlocal][joining][wad sha1 x20][deh sha1 x20][nonce u32]
+//   'C' cmds   node -> host  [count][nlocal] then count*nlocal ticcmd_t
+//   'T' tic    host -> all   [tic u32][mask][flags][hash u32 if flags&1]
+//                            [nev] nev*[kind, slot, flags] then a ticcmd_t
+//                            for every slot in mask (human slots)
+//   'S' snap   host -> node  [tic u32][total u32][offset u32][bytes]
+//   'X' reject host -> node  [text] (other WADs)
+// Engine arguments: -sdnet host|join, -sdslots 4 chars of h/b/e (the slots
+// at the start), -sdme 2,3 (this node's local slots), -sdjoin (drop-in).
+//
+
+#ifdef __EMSCRIPTEN__
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <emscripten.h>
+
+#include "doomdef.h"
+#include "doomstat.h"
+#include "d_loop.h"
+#include "d_main.h"
+#include "deh_main.h"
+#include "g_game.h"
+#include "hu_stuff.h"
+#include "i_system.h"
+#include "i_timer.h"
+#include "m_argv.h"
+#include "m_misc.h"
+#include "net_web.h"
+#include "p_local.h"
+#include "p_saveg.h"
+#include "p_extsaveg.h"
+#include "p_spec.h"
+#include "p_tick.h"
+#include "r_state.h"
+#include "s_sound.h"
+#include "sounds.h"
+#include "w_checksum.h"
+#include "z_zone.h"
+#include "sd_bots.h"
+#include "sd_game.h"
+#include "sd_local.h"
+#include "sd_online.h"
+#include "sd_rules.h"
+
+#define SD_EXPORT EMSCRIPTEN_KEEPALIVE
+
+boolean sd_online = false;
+
+enum { SLOT_EMPTY, SLOT_HUMAN, SLOT_BOT };
+enum { EV_HUMAN = 1, EV_BOT = 2, EV_EMPTY = 3 };
+enum { PK_HELLO = 'H', PK_CMDS = 'C', PK_TIC = 'T', PK_SNAP = 'S', PK_REJECT = 'X' };
+
+#define CMDSIZE      ((int) sizeof(ticcmd_t))
+#define QLEN         64          // ticcmds queued per member's local player
+#define TICQ         2048        // tics a member keeps waiting to run (grows ...)
+#define TICQ_MAX     65536       // (... to about half an hour)
+#define RESYNC_GAP   (10 * TICRATE)  // at most one resync this often
+#define CHUNK        16000       // snapshot bytes per packet
+#define HELLO_EVERY  (TICRATE)   // hello resent until the game starts
+#define HOST_WAIT    (20 * TICRATE)
+#define MAXEV        MAXPLAYERS
+#define HASH_EVERY   TICRATE
+#define SNAPFILE     "/sd_snapshot.dsg"
+#define BODYQUESIZE  32          // g_game.c
+
+static boolean is_host, joining, started;
+static int slotkind[MAXPLAYERS];           // -sdslots
+static int maketic;                        // local ticcmds built
+static int buildclock = -1;                // I_GetTime of the last build
+static int hellotime = -1000;
+static int desyncs, lastdesync = -1;
+static int ticsrun;
+static int snapbytes;                      // last snapshot's size (tests)
+static byte wadsha[20], dehsha[20];
+static boolean shadone;
+
+// ---- host ------------------------------------------------------------------
+
+typedef struct
+{
+    ticcmd_t q[QLEN];
+    int head, len;
+    ticcmd_t last;
+} cmdq_t;
+
+typedef struct
+{
+    boolean hello;      // its engine is up (WADs checked)
+    boolean rejected;
+    boolean joining;    // a drop-in: needs a snapshot
+    unsigned nonce;     // its engine's hello id: a new one (a reload, a resync) gets a new snapshot
+    boolean wantsnap;   // owed a snapshot once its slots are in
+    int nlocal;
+    cmdq_t q[MAXPLAYERS];
+} netnode_t;
+
+static netnode_t netnodes[256];
+static struct { int kind, peer, local; } want[MAXPLAYERS];
+static boolean want_set;
+static int simpeer[MAXPLAYERS], simlocal[MAXPLAYERS];
+static int clock0, produced, waitstart = -1;
+static unsigned lasthash;
+static boolean havehash;
+
+// ---- members -------------------------------------------------------------
+
+typedef struct
+{
+    int tic;
+    byte mask, nev, hashed;
+    byte ev[MAXEV][3];
+    unsigned hash;
+    ticcmd_t cmds[MAXPLAYERS];
+} ticmsg_t;
+
+static ticmsg_t *ticq;
+static int ticq_cap;
+static unsigned nonce;           // this engine's hellos (a new one asks for a new snapshot)
+static int lastresync = -100000;
+static boolean pumping;          // run from the shell's background pump
+static int ticq_head, ticq_len;
+static byte *snap;
+static int snaptotal, snapgot, snaptic = -1;
+static boolean snapready;
+static char rejected[200];
+
+// chat input line for split views (sd_split.c)
+char sd_chatline[80];
+boolean sd_chaton;
+
+static void Put32(byte *p, unsigned v)
+{
+    p[0] = v & 0xff; p[1] = (v >> 8) & 0xff; p[2] = (v >> 16) & 0xff; p[3] = (v >> 24) & 0xff;
+}
+
+static unsigned Get32(const byte *p)
+{
+    return p[0] | (p[1] << 8) | (p[2] << 16) | ((unsigned) p[3] << 24);
+}
+
+static void Sha(void)
+{
+    if (!shadone)
+    {
+        W_Checksum(wadsha);
+        DEH_Checksum(dehsha);
+        shadone = true;
+    }
+}
+
+// ---- startup ---------------------------------------------------------------
+
+static void OnlineRunTics(void);
+static void OnlineRecv(int peer, const byte *data, int len);
+
+void SD_OnlineFromArgs(void)
+{
+    int i, n = 0;
+    const char *s;
+
+    i = M_CheckParmWithArgs("-sdnet", 1);
+    if (i <= 0)
+    {
+        return;
+    }
+    sd_online = true;
+    is_host = !strcmp(myargv[i + 1], "host");
+    joining = !is_host && M_CheckParm("-sdjoin") > 0;
+
+    for (i = 0; i < MAXPLAYERS; i++)
+    {
+        slotkind[i] = SLOT_EMPTY;
+    }
+    i = M_CheckParmWithArgs("-sdslots", 1);
+    if (i > 0)
+    {
+        for (s = myargv[i + 1], n = 0; *s && n < MAXPLAYERS; s++, n++)
+        {
+            slotkind[n] = *s == 'h' ? SLOT_HUMAN : *s == 'b' ? SLOT_BOT : SLOT_EMPTY;
+        }
+    }
+
+    // this node's local players: the slots it has in the room
+    n = 0;
+    i = M_CheckParmWithArgs("-sdme", 1);
+    if (i > 0)
+    {
+        for (s = myargv[i + 1]; *s && n < MAXPLAYERS; )
+        {
+            int slot = atoi(s);
+            if (slot >= 0 && slot < MAXPLAYERS)
+            {
+                sd_local.player[n++] = slot;
+                slotkind[slot] = SLOT_HUMAN;
+            }
+            while (*s && *s != ',')
+                s++;
+            if (*s == ',')
+                s++;
+        }
+    }
+    if (n == 0)
+    {
+        sd_local.player[n++] = is_host ? 0 : 1;
+        slotkind[sd_local.player[0]] = SLOT_HUMAN;
+    }
+    sd_local.count = n;
+    if (!sd_local.build)
+    {
+        sd_local.build = SD_BuildLocalTiccmd;
+    }
+
+    ticq_cap = TICQ;
+    ticq = calloc(ticq_cap, sizeof(ticmsg_t));
+    nonce = (unsigned) (emscripten_get_now() * 1000.0) ^ ((unsigned) rand() << 8);
+    sd_online_runtics = OnlineRunTics;
+    net_web_online_recv = OnlineRecv;
+}
+
+void SD_OnlineSettings(void)
+{
+    int i;
+
+    if (!sd_online)
+    {
+        return;
+    }
+    netgame = true;
+    consoleplayer = displayplayer = sd_local.player[0];
+    for (i = 0; i < MAXPLAYERS; i++)
+    {
+        playeringame[i] = slotkind[i] != SLOT_EMPTY;
+        sd_isbot[i] = slotkind[i] == SLOT_BOT;
+    }
+    sd_numbots = 0;
+    for (i = 0; i < MAXPLAYERS; i++)
+    {
+        sd_numbots += sd_isbot[i];
+    }
+}
+
+// ---- slot changes ------------------------------------------------------------
+
+// A body that leaves the game: out of the world (no sector, no blockmap, not
+// solid or shootable), so nothing can touch it or stay pointed at it as a
+// target, but it stays a valid thing: no dangling pointers, and the body
+// queue may remove it later as it would a corpse.
+static void Ghost(mobj_t *mo)
+{
+    P_UnsetThingPosition(mo);
+    mo->flags = MF_NOSECTOR | MF_NOBLOCKMAP | MF_NOGRAVITY;
+    mo->momx = mo->momy = mo->momz = 0;
+    mo->health = 0;
+    mo->state = &states[S_PLAY_DIE7];
+    mo->tics = -1;
+    mo->sprite = mo->state->sprite;
+    mo->frame = mo->state->frame;
+    P_SetThingPosition(mo);
+}
+
+// A fresh player (human or bot) in slot s: the old body (if any) becomes a
+// ghost, and G_Ticker's reborn spawns the player at a start this same tic.
+static void FreshSpawn(int s, boolean bot, boolean resetfrags)
+{
+    player_t *p = &players[s];
+
+    if (p->mo == NULL)
+    {
+        // G_DoReborn checks spots with the player's body: give it one
+        mobj_t *mo = P_SpawnMobj(playerstarts[s].x << FRACBITS, playerstarts[s].y << FRACBITS, ONFLOORZ, MT_PLAYER);
+        mo->player = p;
+        p->mo = mo;
+    }
+    Ghost(p->mo);
+    playeringame[s] = true;
+    p->playerstate = PST_REBORN;
+    if (resetfrags)
+    {
+        memset(p->frags, 0, sizeof(p->frags));
+        p->killcount = p->itemcount = p->secretcount = 0;
+    }
+    SD_BotSetSlot(s, bot);
+}
+
+static void ApplyEvent(int kind, int s, int flags)
+{
+    player_t *p;
+
+    if (s < 0 || s >= MAXPLAYERS)
+    {
+        return;
+    }
+    p = &players[s];
+    switch (kind)
+    {
+        case EV_HUMAN:
+        case EV_BOT:
+            FreshSpawn(s, kind == EV_BOT, flags & 1);
+            break;
+        case EV_EMPTY:
+            if (p->mo)
+            {
+                Ghost(p->mo);
+                p->mo->player = NULL;
+                p->mo = NULL;
+            }
+            playeringame[s] = false;
+            SD_BotSetSlot(s, false);
+            break;
+    }
+}
+
+// ---- the state hash ------------------------------------------------------
+
+static unsigned Mix(unsigned h, unsigned v)
+{
+    h ^= v + 0x9e3779b9u + (h << 6) + (h >> 2);
+    return h;
+}
+
+static unsigned StateHash(void)
+{
+    extern int prndindex;
+    unsigned h = 0x811c9dc5u;
+    thinker_t *th;
+    int i;
+
+    h = Mix(h, gametic);
+    h = Mix(h, prndindex);
+    h = Mix(h, gamestate);
+    for (i = 0; i < MAXPLAYERS; i++)
+    {
+        h = Mix(h, playeringame[i] | (sd_isbot[i] << 1));
+        if (!playeringame[i])
+            continue;
+        h = Mix(h, players[i].health);
+        h = Mix(h, players[i].armorpoints);
+        h = Mix(h, players[i].readyweapon);
+        h = Mix(h, SD_Frags(i));
+    }
+    if (gamestate != GS_LEVEL)
+    {
+        return h;
+    }
+    for (th = thinkercap.next; th != &thinkercap; th = th->next)
+    {
+        if (th->function.acp1 == (actionf_p1) P_MobjThinker)
+        {
+            mobj_t *mo = (mobj_t *) th;
+            h = Mix(h, mo->type);
+            h = Mix(h, mo->x);
+            h = Mix(h, mo->y);
+            h = Mix(h, mo->z);
+            h = Mix(h, mo->momx ^ (mo->momy << 1));
+            h = Mix(h, mo->angle);
+            h = Mix(h, mo->health);
+            h = Mix(h, (int) (mo->state - states));
+            h = Mix(h, mo->tics);
+        }
+    }
+    for (i = 0; i < numsectors; i++)
+    {
+        h = Mix(h, sectors[i].floorheight ^ (sectors[i].ceilingheight << 3));
+    }
+    return h;
+}
+
+// ---- running tics ----------------------------------------------------------
+
+static void RunOneTic(ticcmd_t *cmds)
+{
+    boolean ingame[NET_MAXPLAYERS];
+    int i;
+
+    for (i = 0; i < NET_MAXPLAYERS; i++)
+    {
+        ingame[i] = i < MAXPLAYERS && playeringame[i];
+    }
+    D_LoopInterface()->RunTic(cmds, ingame);
+    gametic++;
+    ticsrun++;
+}
+
+// The ticcmds of this node's local players for the next tic.
+static void BuildLocal(ticcmd_t *out)
+{
+    int i;
+
+    D_LoopInterface()->RunMenu();
+    for (i = 0; i < sd_local.count; i++)
+    {
+        ticcmd_t cmd;
+
+        memset(&cmd, 0, sizeof(cmd));
+        sd_local.build(i, &cmd, maketic);
+        if (cmd.buttons & BT_SPECIAL)
+        {
+            cmd.buttons = 0;        // no pausing or saving a netgame
+        }
+        cmd.chatchar = 0;
+        cmd.consistancy = 0;
+        cmd.inventory = 0;
+        out[i] = cmd;
+    }
+    maketic++;
+}
+
+// ---- host ------------------------------------------------------------------
+
+static void QPush(cmdq_t *q, const ticcmd_t *c)
+{
+    if (q->len == QLEN)
+    {
+        q->head = (q->head + 1) % QLEN;
+        q->len--;
+    }
+    q->q[(q->head + q->len) % QLEN] = *c;
+    q->len++;
+}
+
+static ticcmd_t QTake(cmdq_t *q)
+{
+    ticcmd_t c = q->q[q->head];
+    q->head = (q->head + 1) % QLEN;
+    q->len--;
+    return c;
+}
+
+// The next ticcmd of a member's player. Late: keep moving as before, but no
+// turn and no new presses. Queued up: merge, so turns are never lost.
+static ticcmd_t QPop(cmdq_t *q)
+{
+    ticcmd_t c;
+
+    if (q->len == 0)
+    {
+        c = q->last;
+        c.angleturn = 0;
+        c.lookdir = 0;
+        c.lookfly = 0;
+        c.arti = 0;
+        c.buttons &= BT_ATTACK | BT_USE;
+        return c;
+    }
+    c = QTake(q);
+    while (q->len > 2)
+    {
+        ticcmd_t d = QTake(q);
+        c.angleturn += d.angleturn;
+        c.lookdir += d.lookdir;
+        c.forwardmove = d.forwardmove;
+        c.sidemove = d.sidemove;
+        if (d.buttons & BT_CHANGE)
+        {
+            c.buttons = (c.buttons & ~(BT_CHANGE | BT_WEAPONMASK)) | (d.buttons & (BT_CHANGE | BT_WEAPONMASK));
+        }
+        c.buttons |= d.buttons & (BT_ATTACK | BT_USE);
+        if (d.lookfly)
+            c.lookfly = d.lookfly;
+        if (d.arti)
+            c.arti = d.arti;
+    }
+    q->last = c;
+    return c;
+}
+
+static int CurKind(int s)
+{
+    return !playeringame[s] ? SLOT_EMPTY : sd_isbot[s] ? SLOT_BOT : SLOT_HUMAN;
+}
+
+static void SendTo(int peer, const byte *data, int len)
+{
+    NET_WEB_Send(peer, data, len);
+}
+
+// ---- snapshots ---------------------------------------------------------------
+
+typedef struct
+{
+    byte *b;
+    int n, cap;
+} buf_t;
+
+static void BGrow(buf_t *b, int more)
+{
+    if (b->n + more > b->cap)
+    {
+        b->cap = (b->n + more) * 2 + 4096;
+        b->b = realloc(b->b, b->cap);
+    }
+}
+
+static void BPut(buf_t *b, const void *p, int n)
+{
+    BGrow(b, n);
+    memcpy(b->b + b->n, p, n);
+    b->n += n;
+}
+
+static void BInt(buf_t *b, int v)
+{
+    BPut(b, &v, sizeof(int));
+}
+
+typedef struct
+{
+    const byte *b;
+    int n, pos;
+    boolean bad;
+} rd_t;
+
+static void RGet(rd_t *r, void *p, int n)
+{
+    if (r->pos + n > r->n)
+    {
+        r->bad = true;
+        memset(p, 0, n);
+        return;
+    }
+    memcpy(p, r->b + r->pos, n);
+    r->pos += n;
+}
+
+static int RInt(rd_t *r)
+{
+    int v;
+    RGet(r, &v, sizeof(int));
+    return v;
+}
+
+// mobjs in thinker order (index i+1 = P_ThinkerToIndex)
+static mobj_t **mobjlist;
+static int nummobjs;
+
+static void ListMobjs(void)
+{
+    thinker_t *th;
+    int cap = 0;
+
+    nummobjs = 0;
+    for (th = thinkercap.next; th != &thinkercap; th = th->next)
+    {
+        if (th->function.acp1 != (actionf_p1) P_MobjThinker)
+            continue;
+        if (nummobjs == cap)
+        {
+            cap = cap * 2 + 256;
+            mobjlist = realloc(mobjlist, cap * sizeof(mobj_t *));
+        }
+        mobjlist[nummobjs++] = (mobj_t *) th;
+    }
+}
+
+// pointer -> index through a sorted copy (no O(n^2) on big maps)
+typedef struct { mobj_t *mo; int idx; } mobjidx_t;
+static mobjidx_t *sorted;
+
+static int CmpMobj(const void *a, const void *b)
+{
+    const mobjidx_t *x = a, *y = b;
+    return x->mo < y->mo ? -1 : x->mo > y->mo;
+}
+
+static void SortMobjs(void)
+{
+    int i;
+
+    sorted = realloc(sorted, (nummobjs + 1) * sizeof(mobjidx_t));
+    for (i = 0; i < nummobjs; i++)
+    {
+        sorted[i].mo = mobjlist[i];
+        sorted[i].idx = i + 1;
+    }
+    qsort(sorted, nummobjs, sizeof(mobjidx_t), CmpMobj);
+}
+
+static int MobjIndex(mobj_t *mo)
+{
+    int lo = 0, hi = nummobjs - 1;
+
+    if (!mo)
+        return 0;
+    while (lo <= hi)
+    {
+        int mid = (lo + hi) / 2;
+        if (sorted[mid].mo == mo)
+            return sorted[mid].idx;
+        if (sorted[mid].mo < mo)
+            lo = mid + 1;
+        else
+            hi = mid - 1;
+    }
+    return 0;
+}
+
+static mobj_t *MobjAt(int idx)
+{
+    return idx > 0 && idx <= nummobjs ? mobjlist[idx - 1] : NULL;
+}
+
+void T_FireFlicker(void *flick);
+
+// Thinker classes as the savegame writes them (P_ArchiveThinkers,
+// P_ArchiveSpecials, the extended data's fire flickers): 1 mobj, 2 special,
+// 3 fire flicker, 0 not saved.
+static int ThinkerClass(thinker_t *th)
+{
+    int i;
+
+    if (th->function.acp1 == (actionf_p1) P_MobjThinker)
+        return 1;
+    if (th->function.acv == (actionf_v) NULL)
+    {
+        for (i = 0; i < MAXCEILINGS; i++)
+            if (activeceilings[i] == (ceiling_t *) th)
+                return 2;
+        for (i = 0; i < MAXPLATS; i++)
+            if (activeplats[i] == (plat_t *) th)
+                return 2;
+        return 0;
+    }
+    if (th->function.acp1 == (actionf_p1) T_MoveCeiling
+     || th->function.acp1 == (actionf_p1) T_VerticalDoor
+     || th->function.acp1 == (actionf_p1) T_MoveFloor
+     || th->function.acp1 == (actionf_p1) T_PlatRaise
+     || th->function.acp1 == (actionf_p1) T_LightFlash
+     || th->function.acp1 == (actionf_p1) T_StrobeFlash
+     || th->function.acp1 == (actionf_p1) T_Glow)
+        return 2;
+    if (th->function.acp1 == (actionf_p1) T_FireFlicker)
+        return 3;
+    return 0;
+}
+
+#define SNAP_MAGIC 0x4e4f4453   // "SDON"
+
+static void WriteExtra(buf_t *b)
+{
+    extern int prndindex, rndindex, crndindex;
+    extern mobj_t *bodyque[];
+    extern int bodyqueslot;
+    byte tmp[16384];
+    thinker_t *th;
+    int i, j, n, counts[4];
+
+    ListMobjs();
+    SortMobjs();
+
+    BInt(b, SNAP_MAGIC);
+    BInt(b, gametic);
+    BInt(b, leveltime);
+    BInt(b, levelstarttic);
+    BInt(b, prndindex);
+    BInt(b, rndindex);
+    BInt(b, crndindex);
+    BInt(b, deathmatch);
+    for (i = 0; i < MAXPLAYERS; i++)
+    {
+        BInt(b, playeringame[i]);
+        BInt(b, sd_isbot[i]);
+    }
+    n = SD_RulesPack(tmp, sizeof(tmp));
+    BInt(b, n);
+    BPut(b, tmp, n);
+    BInt(b, levelTimer);
+    BInt(b, levelTimeCount);
+    BPut(b, playerstarts, sizeof(playerstarts));
+    BPut(b, playerstartsingame, sizeof(playerstartsingame));
+    BPut(b, deathmatchstarts, sizeof(deathmatchstarts));
+    BInt(b, (int) (deathmatch_p - deathmatchstarts));
+    BInt(b, bodyqueslot);
+    for (i = 0; i < BODYQUESIZE; i++)
+        BInt(b, MobjIndex(bodyque[i]));
+    for (i = 0; i < MAXPLAYERS; i++)
+    {
+        player_t *p = &players[i];
+        BInt(b, MobjIndex(p->attacker));
+        BInt(b, p->lookdir);
+        BInt(b, p->oldlookdir);
+        BInt(b, p->centering);
+        BInt(b, p->jumpTics);
+        BInt(b, p->recoilpitch);
+        BInt(b, p->oldrecoilpitch);
+        BInt(b, p->btuse);
+        BInt(b, p->btuse_tics);
+        BInt(b, p->neghealth);
+        BPut(b, p->tryopen, sizeof(p->tryopen));
+    }
+    n = SD_GameSave(tmp, sizeof(tmp));
+    BInt(b, n);
+    BPut(b, tmp, n);
+    n = SD_BotsSave(tmp, sizeof(tmp));
+    BInt(b, n);
+    BPut(b, tmp, n);
+
+    // the thinker order (it decides who draws which random number first)
+    n = 0;
+    for (th = thinkercap.next; th != &thinkercap; th = th->next)
+        n += ThinkerClass(th) != 0;
+    BInt(b, n);
+    memset(counts, 0, sizeof(counts));
+    for (th = thinkercap.next; th != &thinkercap; th = th->next)
+    {
+        int c = ThinkerClass(th);
+        if (c)
+            BInt(b, (c << 24) | counts[c]++);
+    }
+
+    // sector and blockmap link order (who is touched, hit, crushed first)
+    for (i = 0; i < numsectors; i++)
+    {
+        mobj_t *mo;
+        for (n = 0, mo = sectors[i].thinglist; mo; mo = mo->snext)
+            n++;
+        BInt(b, n);
+        for (mo = sectors[i].thinglist; mo; mo = mo->snext)
+            BInt(b, MobjIndex(mo));
+    }
+    n = 0;
+    for (i = 0; i < bmapwidth * bmapheight; i++)
+        n += blocklinks[i] != NULL;
+    BInt(b, n);
+    for (i = 0; i < bmapwidth * bmapheight; i++)
+    {
+        mobj_t *mo;
+        if (!blocklinks[i])
+            continue;
+        for (j = 0, mo = blocklinks[i]; mo; mo = mo->bnext)
+            j++;
+        BInt(b, i);
+        BInt(b, j);
+        for (mo = blocklinks[i]; mo; mo = mo->bnext)
+            BInt(b, MobjIndex(mo));
+    }
+    BInt(b, SNAP_MAGIC);
+}
+
+static void SendSnapshot(int peer)
+{
+    FILE *f;
+    buf_t b = { NULL, 0, 0 };
+    long size;
+    int off, a;
+    byte *pkt;
+
+    save_stream = fopen(SNAPFILE, "wb");
+    if (!save_stream)
+    {
+        return;
+    }
+    savegame_error = false;
+    P_WriteSaveGameHeader("NET GAME");
+    P_ArchivePlayers();
+    P_ArchiveWorld();
+    P_ArchiveThinkers();
+    P_ArchiveSpecials();
+    P_WriteSaveGameEOF();
+    P_WriteExtendedSaveGameData();
+    fclose(save_stream);
+    save_stream = NULL;
+
+    f = fopen(SNAPFILE, "rb");
+    if (!f)
+    {
+        return;
+    }
+    fseek(f, 0, SEEK_END);
+    size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    BInt(&b, (int) size);
+    BGrow(&b, size);
+    a = (int) fread(b.b + b.n, 1, size, f);
+    b.n += a;
+    fclose(f);
+    remove(SNAPFILE);
+    WriteExtra(&b);
+
+    snapbytes = b.n;
+    pkt = malloc(13 + CHUNK);
+    for (off = 0; off < b.n; off += CHUNK)
+    {
+        int n = b.n - off < CHUNK ? b.n - off : CHUNK;
+        pkt[0] = PK_SNAP;
+        Put32(pkt + 1, gametic);
+        Put32(pkt + 5, b.n);
+        Put32(pkt + 9, off);
+        memcpy(pkt + 13, b.b + off, n);
+        SendTo(peer, pkt, 13 + n);
+    }
+    free(pkt);
+    free(b.b);
+    NET_WEB_Event("snapshot", "sent");
+}
+
+// Put the thinker list back in the host's order.
+static void RelinkThinkers(rd_t *r)
+{
+    thinker_t **cls[4] = { NULL, NULL, NULL, NULL }, **order;
+    int ncls[4] = { 0, 0, 0, 0 }, cap[4] = { 0, 0, 0, 0 };
+    thinker_t *th, *prev;
+    int i, k, n, used = 0, total = 0;
+
+    for (th = thinkercap.next; th != &thinkercap; th = th->next)
+    {
+        int c = ThinkerClass(th);
+        total++;
+        if (ncls[c] == cap[c])
+        {
+            cap[c] = cap[c] * 2 + 64;
+            cls[c] = realloc(cls[c], cap[c] * sizeof(thinker_t *));
+        }
+        cls[c][ncls[c]++] = th;
+    }
+    n = RInt(r);
+    order = malloc((total + 1) * sizeof(thinker_t *));
+    for (i = 0; i < n; i++)
+    {
+        int tag = RInt(r), c = (tag >> 24) & 3;
+        k = tag & 0xffffff;
+        if (c && k < ncls[c] && cls[c][k] && used < total)
+        {
+            order[used++] = cls[c][k];
+            cls[c][k] = NULL;
+        }
+    }
+    // anything the host did not list goes at the end
+    for (i = 0; i < 4; i++)
+        for (k = 0; k < ncls[i]; k++)
+            if (cls[i][k] && used < total)
+                order[used++] = cls[i][k];
+    prev = &thinkercap;
+    for (i = 0; i < used; i++)
+    {
+        prev->next = order[i];
+        order[i]->prev = prev;
+        prev = order[i];
+    }
+    prev->next = &thinkercap;
+    thinkercap.prev = prev;
+    for (i = 0; i < 4; i++)
+        free(cls[i]);
+    free(order);
+}
+
+static void ReadLinks(rd_t *r)
+{
+    int i, j, n, cells;
+
+    ListMobjs();
+    for (i = 0; i < numsectors; i++)
+    {
+        mobj_t *prev = NULL;
+        n = RInt(r);
+        sectors[i].thinglist = NULL;
+        for (j = 0; j < n; j++)
+        {
+            mobj_t *mo = MobjAt(RInt(r));
+            if (!mo)
+                continue;
+            mo->sprev = prev;
+            mo->snext = NULL;
+            if (prev)
+                prev->snext = mo;
+            else
+                sectors[i].thinglist = mo;
+            prev = mo;
+        }
+    }
+    cells = RInt(r);
+    memset(blocklinks, 0, bmapwidth * bmapheight * sizeof(*blocklinks));
+    for (i = 0; i < cells && !r->bad; i++)
+    {
+        int cell = RInt(r);
+        mobj_t *prev = NULL;
+        n = RInt(r);
+        for (j = 0; j < n; j++)
+        {
+            mobj_t *mo = MobjAt(RInt(r));
+            if (!mo || cell < 0 || cell >= bmapwidth * bmapheight)
+                continue;
+            mo->bprev = prev;
+            mo->bnext = NULL;
+            if (prev)
+                prev->bnext = mo;
+            else
+                blocklinks[cell] = mo;
+            prev = mo;
+        }
+    }
+}
+
+static boolean LoadSnapshot(const byte *data, int total)
+{
+    extern int prndindex, rndindex, crndindex;
+    extern mobj_t *bodyque[];
+    extern int bodyqueslot;
+    rd_t r;
+    FILE *f;
+    int a, i, n, t_gametic, t_leveltime, t_levelstart, t_prnd, t_rnd, t_crnd, savedmagic;
+    int iskind[MAXPLAYERS], ingame[MAXPLAYERS];
+    byte tmp[16384];
+
+    if (total < 8)
+        return false;
+    a = (int) Get32(data);
+    if (a <= 0 || a + 4 > total)
+        return false;
+    f = fopen(SNAPFILE, "wb");
+    if (!f)
+        return false;
+    fwrite(data + 4, 1, a, f);
+    fclose(f);
+
+    r.b = data + 4 + a;
+    r.n = total - 4 - a;
+    r.pos = 0;
+    r.bad = false;
+    savedmagic = RInt(&r);
+    if (savedmagic != SNAP_MAGIC)
+        return false;
+    t_gametic = RInt(&r);
+    t_leveltime = RInt(&r);
+    t_levelstart = RInt(&r);
+    t_prnd = RInt(&r);
+    t_rnd = RInt(&r);
+    t_crnd = RInt(&r);
+    deathmatch = RInt(&r);
+    for (i = 0; i < MAXPLAYERS; i++)
+    {
+        ingame[i] = RInt(&r);
+        iskind[i] = RInt(&r);
+    }
+    n = RInt(&r);
+    if (n > 0 && n <= (int) sizeof(tmp))
+    {
+        RGet(&r, tmp, n);
+        SD_RulesUnpack(tmp, n);
+    }
+    for (i = 0; i < MAXPLAYERS; i++)
+    {
+        playeringame[i] = ingame[i];
+        sd_isbot[i] = iskind[i];
+    }
+    sd_numbots = 0;
+    for (i = 0; i < MAXPLAYERS; i++)
+        sd_numbots += sd_isbot[i];
+
+    // the savegame (as G_DoLoadGame, without its single-player rules)
+    save_stream = fopen(SNAPFILE, "rb");
+    if (!save_stream)
+        return false;
+    savegame_error = false;
+    if (!P_ReadSaveGameHeader())
+    {
+        fclose(save_stream);
+        return false;
+    }
+    for (i = 0; i < MAXPLAYERS; i++)
+        playeringame[i] = ingame[i];
+    gametic = t_gametic;
+    G_InitNew(gameskill, gameepisode, gamemap);
+    leveltime = t_leveltime;
+    P_UnArchivePlayers();
+    P_UnArchiveWorld();
+    P_UnArchiveThinkers();
+    P_UnArchiveSpecials();
+    P_RestoreTargets();
+    if (!P_ReadSaveGameEOF())
+    {
+        fclose(save_stream);
+        return false;
+    }
+    P_ReadExtendedSaveGameData(1);
+    fclose(save_stream);
+    save_stream = NULL;
+    remove(SNAPFILE);
+
+    // what the savegame leaves out
+    ListMobjs();
+    gametic = t_gametic;
+    leveltime = t_leveltime;
+    levelstarttic = t_levelstart;
+    prndindex = t_prnd;
+    rndindex = t_rnd;
+    crndindex = t_crnd;
+    levelTimer = RInt(&r);
+    levelTimeCount = RInt(&r);
+    RGet(&r, playerstarts, sizeof(playerstarts));
+    RGet(&r, playerstartsingame, sizeof(playerstartsingame));
+    RGet(&r, deathmatchstarts, sizeof(deathmatchstarts));
+    deathmatch_p = deathmatchstarts + RInt(&r);
+    bodyqueslot = RInt(&r);
+    for (i = 0; i < BODYQUESIZE; i++)
+        bodyque[i] = MobjAt(RInt(&r));
+    for (i = 0; i < MAXPLAYERS; i++)
+    {
+        player_t *p = &players[i];
+        p->attacker = MobjAt(RInt(&r));
+        p->lookdir = RInt(&r);
+        p->oldlookdir = RInt(&r);
+        p->centering = RInt(&r);
+        p->jumpTics = RInt(&r);
+        p->recoilpitch = RInt(&r);
+        p->oldrecoilpitch = RInt(&r);
+        p->btuse = RInt(&r);
+        p->btuse_tics = RInt(&r);
+        p->neghealth = RInt(&r);
+        RGet(&r, p->tryopen, sizeof(p->tryopen));
+    }
+    n = RInt(&r);
+    if (n > 0 && r.pos + n <= r.n)
+    {
+        SD_GameLoad(r.b + r.pos, n);
+        r.pos += n;
+    }
+    n = RInt(&r);
+    if (n > 0 && r.pos + n <= r.n)
+    {
+        SD_BotsLoad(r.b + r.pos, n);
+        r.pos += n;
+    }
+    RelinkThinkers(&r);
+    ReadLinks(&r);
+    if (RInt(&r) != SNAP_MAGIC || r.bad)
+        return false;
+
+    paused = false;
+    displayplayer = consoleplayer;
+    R_FillBackScreen();
+    return true;
+}
+
+// ---- the host's tic ----------------------------------------------------------
+
+static void HostTic(void)
+{
+    byte pkt[16 + MAXEV * 3 + MAXPLAYERS * sizeof(ticcmd_t)];
+    ticcmd_t cmds[NET_MAXPLAYERS], mine[MAXPLAYERS];
+    byte ev[MAXEV][3];
+    int nev = 0, s, i, len;
+    byte mask = 0;
+
+    BuildLocal(mine);
+    for (i = 0; i < sd_local.count; i++)
+    {
+        QPush(&netnodes[0].q[i], &mine[i]);
+    }
+
+    // slot changes, only during a level
+    if (gamestate == GS_LEVEL && gameaction == ga_nothing && want_set)
+    {
+        for (s = 0; s < MAXPLAYERS; s++)
+        {
+            int cur = CurKind(s);
+            if (want[s].kind == SLOT_HUMAN)
+            {
+                netnode_t *nd = &netnodes[want[s].peer];
+                if (!nd->hello || nd->rejected)
+                    continue;           // its engine is not up yet
+                if (cur == SLOT_HUMAN && simpeer[s] == want[s].peer && simlocal[s] == want[s].local)
+                    continue;
+                ev[nev][0] = EV_HUMAN;
+                ev[nev][1] = s;
+                ev[nev][2] = cur != SLOT_BOT;      // a bot's frags stay with the slot
+                nev++;
+                simpeer[s] = want[s].peer;
+                simlocal[s] = want[s].local;
+                if (want[s].peer != 0 && nd->joining)
+                    nd->wantsnap = true;
+            }
+            else if (want[s].kind == SLOT_BOT)
+            {
+                if (cur != SLOT_BOT)
+                {
+                    ev[nev][0] = EV_BOT;
+                    ev[nev][1] = s;
+                    ev[nev][2] = 1;
+                    nev++;
+                }
+            }
+            else if (cur != SLOT_EMPTY)
+            {
+                ev[nev][0] = EV_EMPTY;
+                ev[nev][1] = s;
+                ev[nev][2] = 0;
+                nev++;
+            }
+        }
+    }
+    for (i = 0; i < nev; i++)
+    {
+        ApplyEvent(ev[i][0], ev[i][1], ev[i][2]);
+    }
+
+    memset(cmds, 0, sizeof(cmds));
+    for (s = 0; s < MAXPLAYERS; s++)
+    {
+        if (playeringame[s] && !sd_isbot[s])
+        {
+            cmds[s] = QPop(&netnodes[simpeer[s] & 255].q[simlocal[s] & 3]);
+            mask |= 1 << s;
+        }
+    }
+
+    pkt[0] = PK_TIC;
+    Put32(pkt + 1, gametic);
+    pkt[5] = mask;
+    pkt[6] = havehash ? 1 : 0;
+    len = 7;
+    if (havehash)
+    {
+        Put32(pkt + len, lasthash);
+        len += 4;
+        havehash = false;
+    }
+    pkt[len++] = nev;
+    for (i = 0; i < nev; i++)
+    {
+        memcpy(pkt + len, ev[i], 3);
+        len += 3;
+    }
+    for (s = 0; s < MAXPLAYERS; s++)
+    {
+        if (mask & (1 << s))
+        {
+            memcpy(pkt + len, &cmds[s], CMDSIZE);
+            len += CMDSIZE;
+        }
+    }
+    SendTo(255, pkt, len);
+
+    RunOneTic(cmds);
+
+    if (gametic % HASH_EVERY == 0)
+    {
+        lasthash = StateHash();
+        havehash = true;
+    }
+
+    // drop-in joiners whose slots are in: their snapshot, at a safe moment
+    if (gamestate == GS_LEVEL && gameaction == ga_nothing)
+    {
+        for (i = 1; i < 256; i++)
+        {
+            netnode_t *nd = &netnodes[i];
+            if (!nd->wantsnap || !nd->hello || nd->rejected)
+                continue;
+            nd->wantsnap = false;
+            nd->joining = false;
+            SendSnapshot(i);    // (a hash taken just now goes with the next tic)
+        }
+    }
+}
+
+static void HostFrame(int now)
+{
+    int s, target, n;
+
+    if (!started)
+    {
+        boolean all = true;
+
+        if (!want_set)
+            return;
+        if (waitstart < 0)
+            waitstart = now;
+        for (s = 0; s < MAXPLAYERS; s++)
+        {
+            if (want[s].kind == SLOT_HUMAN && want[s].peer != 0 && !netnodes[want[s].peer].hello)
+                all = false;
+        }
+        if (!all && now - waitstart < HOST_WAIT)
+            return;
+        started = true;
+        clock0 = now;
+        produced = 0;
+        for (s = 0; s < MAXPLAYERS; s++)
+        {
+            simpeer[s] = want[s].kind == SLOT_HUMAN ? want[s].peer : 0;
+            simlocal[s] = want[s].kind == SLOT_HUMAN ? want[s].local : 0;
+            if (CurKind(s) == SLOT_HUMAN && want[s].kind != SLOT_HUMAN)
+            {
+                // a human the room no longer has: the slot change fixes it
+                simpeer[s] = 255;
+            }
+        }
+        NET_WEB_Event("started", NULL);
+    }
+
+    target = now - clock0;
+    for (n = 0; produced < target && n < (pumping ? 40 : 10); n++, produced++)
+    {
+        HostTic();
+    }
+    if (target - produced > 2 * TICRATE)
+    {
+        clock0 = now - produced;    // the page was asleep: no racing to catch up
+    }
+}
+
+// ---- a member's frame ------------------------------------------------------
+
+static void SendHello(void)
+{
+    byte pkt[3 + 40 + 4];
+
+    Sha();
+    pkt[0] = PK_HELLO;
+    pkt[1] = sd_local.count;
+    pkt[2] = joining ? 1 : 0;
+    memcpy(pkt + 3, wadsha, 20);
+    memcpy(pkt + 23, dehsha, 20);
+    Put32(pkt + 43, nonce);
+    SendTo(0, pkt, sizeof(pkt));
+}
+
+static void SendCmds(int now)
+{
+    byte pkt[3 + 8 * MAXPLAYERS * sizeof(ticcmd_t)];
+    ticcmd_t mine[MAXPLAYERS];
+    int k, i, len = 3;
+
+    if (buildclock < 0)
+        buildclock = now;
+    k = now - buildclock;
+    if (k > 8)
+        k = 8;      // the page was asleep: those tics are gone
+    buildclock = now;
+    if (k <= 0)
+        return;
+    for (i = 0; i < k; i++)
+    {
+        BuildLocal(mine);
+        memcpy(pkt + len, mine, sd_local.count * CMDSIZE);
+        len += sd_local.count * CMDSIZE;
+    }
+    pkt[0] = PK_CMDS;
+    pkt[1] = k;
+    pkt[2] = sd_local.count;
+    SendTo(0, pkt, len);
+}
+
+static void Resync(void)
+{
+    joining = true;
+    nonce++;
+    hellotime = -1000;
+    free(snap);
+    snap = NULL;
+    snapready = false;
+    snaptic = -1;
+}
+
+static void ClientRunTics(void)
+{
+    int n;
+
+    for (n = 0; ticq_len > 0 && n < (pumping ? 2000 : 400); n++)
+    {
+        ticmsg_t *m = &ticq[ticq_head];
+        ticcmd_t cmds[NET_MAXPLAYERS];
+        int i;
+
+        if (m->tic < gametic)
+        {
+            ticq_head = (ticq_head + 1) % ticq_cap;
+            ticq_len--;
+            continue;
+        }
+        if (m->tic > gametic || (m->hashed && StateHash() != m->hash))
+        {
+            // Tics went missing (the connection dropped a moment) or the state differs from the
+            // host's: ask for a fresh snapshot and wait for it, as a drop-in joiner does.
+            desyncs++;
+            NET_WEB_Event("desync", m->tic > gametic ? "gap" : "hash");
+            lastdesync = gametic;
+            if (ticsrun - lastresync >= RESYNC_GAP || m->tic > gametic)
+            {
+                lastresync = ticsrun;
+                Resync();
+                return;
+            }
+        }
+        for (i = 0; i < m->nev; i++)
+        {
+            ApplyEvent(m->ev[i][0], m->ev[i][1], m->ev[i][2]);
+        }
+        memset(cmds, 0, sizeof(cmds));
+        memcpy(cmds, m->cmds, sizeof(m->cmds));
+        ticq_head = (ticq_head + 1) % ticq_cap;
+        ticq_len--;
+        RunOneTic(cmds);
+    }
+}
+
+static void ClientFrame(int now)
+{
+    if (rejected[0])
+    {
+        NET_WEB_Event("wadmismatch", rejected);
+        I_Error("%s", rejected);
+    }
+    if (joining)
+    {
+        if (snapready)
+        {
+            snapready = false;
+            if (!LoadSnapshot(snap, snaptotal))
+            {
+                NET_WEB_Event("failed", "Could not load the game from the host.");
+                I_Error("Could not load the game from the host.");
+            }
+            free(snap);
+            snap = NULL;
+            joining = false;
+            started = true;
+            buildclock = now;
+            NET_WEB_Event("started", "dropin");
+        }
+        else
+        {
+            if (now - hellotime >= 2 * HELLO_EVERY)
+            {
+                hellotime = now;
+                SendHello();
+            }
+            return;
+        }
+    }
+    if (!started)
+    {
+        if (ticq_len > 0)
+        {
+            started = true;
+            buildclock = now;
+            NET_WEB_Event("started", NULL);
+        }
+        else
+        {
+            if (now - hellotime >= HELLO_EVERY)
+            {
+                hellotime = now;
+                SendHello();
+            }
+            return;
+        }
+    }
+    SendCmds(now);
+    ClientRunTics();
+}
+
+static void OnlineRunTics(void)
+{
+    int now = I_GetTime();
+
+    I_StartTic();
+    D_LoopInterface()->ProcessEvents();
+    if (is_host)
+    {
+        if (!netnodes[0].hello)
+        {
+            netnodes[0].hello = true;
+            netnodes[0].nlocal = sd_local.count;
+        }
+        HostFrame(now);
+    }
+    else
+    {
+        ClientFrame(now);
+    }
+}
+
+// ---- packets in ------------------------------------------------------------
+
+static void HostRecv(int peer, const byte *data, int len)
+{
+    netnode_t *nd = &netnodes[peer & 255];
+    int i, k, n;
+
+    switch (data[0])
+    {
+        case PK_HELLO:
+            if (len < 47 || peer == 0)
+                return;
+            Sha();
+            if (memcmp(data + 3, wadsha, 20) || memcmp(data + 23, dehsha, 20))
+            {
+                static const char why[] = "XYour game files differ from the host's.";
+                nd->rejected = true;
+                SendTo(peer, (const byte *) why, sizeof(why) - 1);
+                return;
+            }
+            if (!nd->hello)
+            {
+                nd->hello = true;
+                nd->nlocal = data[1] > MAXPLAYERS ? MAXPLAYERS : data[1];
+                nd->joining = data[2] != 0;
+                nd->nonce = Get32(data + 43);
+                NET_WEB_Event("hello", nd->joining ? "dropin" : "start");
+            }
+            else if (data[2] && Get32(data + 43) != nd->nonce)
+            {
+                // a node already in the game asks again: its page reloaded, or it fell out of
+                // step. Its slots stay; it gets a fresh snapshot at the next safe tic.
+                nd->nonce = Get32(data + 43);
+                nd->joining = true;
+                nd->wantsnap = true;
+                for (i = 0; i < MAXPLAYERS; i++)
+                    nd->q[i].len = 0;
+                NET_WEB_Event("hello", "resync");
+            }
+            break;
+        case PK_CMDS:
+            if (len < 3 || !nd->hello)
+                return;
+            k = data[1];
+            n = data[2];
+            if (n < 1 || n > MAXPLAYERS || len < 3 + k * n * CMDSIZE)
+                return;
+            for (i = 0; i < k * n; i++)
+            {
+                ticcmd_t c;
+                memcpy(&c, data + 3 + i * CMDSIZE, CMDSIZE);
+                if (c.buttons & BT_SPECIAL)
+                    c.buttons = 0;
+                c.chatchar = 0;
+                QPush(&nd->q[i % n], &c);
+            }
+            break;
+    }
+}
+
+static void ClientRecv(int peer, const byte *data, int len)
+{
+    int i, pos, total, off;
+
+    if (peer != 0)
+        return;
+    switch (data[0])
+    {
+        case PK_TIC:
+        {
+            ticmsg_t *m;
+            if (len < 8)
+                return;
+            if (ticq_len == ticq_cap)
+            {
+                if (ticq_cap < TICQ_MAX)
+                {
+                    // (grow, oldest first again)
+                    ticmsg_t *q = malloc(2 * ticq_cap * sizeof(ticmsg_t));
+                    for (i = 0; i < ticq_len; i++)
+                        q[i] = ticq[(ticq_head + i) % ticq_cap];
+                    free(ticq);
+                    ticq = q;
+                    ticq_head = 0;
+                    ticq_cap *= 2;
+                }
+                else
+                {
+                    ticq_head = (ticq_head + 1) % ticq_cap;   // (then a gap: a resync)
+                    ticq_len--;
+                }
+            }
+            m = &ticq[(ticq_head + ticq_len) % ticq_cap];
+            memset(m, 0, sizeof(*m));
+            m->tic = Get32(data + 1);
+            m->mask = data[5];
+            m->hashed = data[6] & 1;
+            pos = 7;
+            if (m->hashed)
+            {
+                m->hash = Get32(data + pos);
+                pos += 4;
+            }
+            m->nev = data[pos++];
+            if (m->nev > MAXEV)
+                return;
+            for (i = 0; i < m->nev; i++, pos += 3)
+                memcpy(m->ev[i], data + pos, 3);
+            for (i = 0; i < MAXPLAYERS; i++)
+            {
+                if (m->mask & (1 << i))
+                {
+                    if (pos + CMDSIZE > len)
+                        return;
+                    memcpy(&m->cmds[i], data + pos, CMDSIZE);
+                    pos += CMDSIZE;
+                }
+            }
+            ticq_len++;
+            break;
+        }
+        case PK_SNAP:
+            if (len < 13 || !joining)
+                return;
+            total = Get32(data + 5);
+            off = Get32(data + 9);
+            if (total <= 0 || total > 64 * 1024 * 1024 || off < 0 || off + (len - 13) > total)
+                return;
+            if (!snap || snaptotal != total || snaptic != (int) Get32(data + 1))
+            {
+                free(snap);
+                snap = malloc(total);
+                snaptotal = total;
+                snapgot = 0;
+                snaptic = Get32(data + 1);
+            }
+            memcpy(snap + off, data + 13, len - 13);
+            snapgot += len - 13;
+            if (snapgot >= snaptotal)
+                snapready = true;
+            break;
+        case PK_REJECT:
+        {
+            char why[200];
+            int n = len - 1 < (int) sizeof(why) - 1 ? len - 1 : (int) sizeof(why) - 1;
+            memcpy(why, data + 1, n);
+            why[n] = '\0';
+            // (the error waits for our own frame: never unwind out of the shell's call)
+            M_StringCopy(rejected, why, sizeof(rejected));
+            break;
+        }
+    }
+}
+
+static void OnlineRecv(int peer, const byte *data, int len)
+{
+    if (len < 1)
+        return;
+    if (is_host)
+        HostRecv(peer, data, len);
+    else
+        ClientRecv(peer, data, len);
+}
+
+// ---- the shell's side ----------------------------------------------------
+
+// The host's shell: who the room wants in each slot (kind 0 empty, 1 human,
+// 2 bot; a human's room peer and local player index).
+SD_EXPORT void sharedoom_online_want(int slot, int kind, int peer, int local)
+{
+    if (slot < 0 || slot >= MAXPLAYERS)
+        return;
+    want[slot].kind = kind;
+    want[slot].peer = peer & 255;
+    want[slot].local = local & 3;
+    want_set = true;
+}
+
+// The host's shell: a member left the room; its node starts over if the
+// peer number comes back.
+SD_EXPORT void sharedoom_online_forget(int peer)
+{
+    if (peer > 0 && peer < 256)
+        memset(&netnodes[peer], 0, sizeof(netnodes[peer]));
+}
+
+// A HUD message for every local player (chat, players coming and going),
+// with the chat sound (Crispy's rule: DSRADIO in Doom 2, else DSTINK).
+SD_EXPORT void sharedoom_hud_message(const char *text, int sound)
+{
+    static char ring[4][80];
+    static int next;
+    char *msg = ring[next];
+    int i;
+
+    if (!text || gamestate != GS_LEVEL)
+        return;
+    next = (next + 1) & 3;
+    M_StringCopy(msg, text, sizeof(ring[0]));
+    for (i = 0; i < sd_local.count; i++)
+    {
+        players[sd_local.player[i]].message = msg;
+    }
+    message_dontfuckwithme = true;
+    if (sound)
+    {
+        S_StartSound(NULL, gamemode == commercial ? sfx_radio : sfx_tink);
+    }
+}
+
+// The chat input line (the shell owns the keyboard); NULL or "" with on=0
+// closes it.
+SD_EXPORT void sharedoom_chat_line(int on, const char *text)
+{
+    sd_chaton = on != 0;
+    M_StringCopy(sd_chatline, on && text ? text : "", sizeof(sd_chatline));
+    HU_SD_ChatLine(on ? sd_chatline : NULL);
+}
+
+// [0] online [1] host [2] started [3] joining [4] game tic [5] tics run
+// [6] desyncs [7] last snapshot bytes [8] tics queued [9] slot kinds
+// (2 bits each, 0 empty 1 human 2 bot) [10] local players
+// [11..14] host: ticcmds queued per slot
+SD_EXPORT int *sharedoom_online_status(void)
+{
+    static int st[16];
+    int s;
+
+    memset(st, 0, sizeof(st));
+    st[0] = sd_online;
+    st[1] = is_host;
+    st[2] = started;
+    st[3] = joining;
+    st[4] = gametic;
+    st[5] = ticsrun;
+    st[6] = desyncs;
+    st[7] = snapbytes;
+    st[8] = ticq_len;
+    for (s = 0; s < MAXPLAYERS; s++)
+    {
+        st[9] |= CurKind(s) << (2 * s);
+        if (is_host && playeringame[s] && !sd_isbot[s])
+            st[11 + s] = netnodes[simpeer[s] & 255].q[simlocal[s] & 3].len;
+    }
+    st[10] = sd_local.count;
+    return st;
+}
+
+// The shell's pump while the page is hidden (no animation frames then): the game goes on for
+// everyone, and a hidden member keeps up.
+SD_EXPORT void sharedoom_online_pump(void)
+{
+    if (!sd_online)
+        return;
+    pumping = true;
+    OnlineRunTics();
+    pumping = false;
+}
+
+boolean SD_OnlineStarted(void)
+{
+    return sd_online && started;
+}
+
+int SD_OnlineDesyncs(void)
+{
+    return desyncs;
+}
+
+#endif

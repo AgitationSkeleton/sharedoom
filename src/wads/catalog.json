@@ -1,0 +1,1525 @@
+{
+  "version": 1,
+  "about": "Curated, freely distributable PWADs that ShareDoom fetches on demand through its server (server/src/wads.js). No WAD file is stored in this repository. Each entry: the file as stored (name, sha1, size of the extracted file), its base IWAD, attribution, where it comes from, and why it may be shared. 'idgames.path' is the file's place in the idgames archive (any mirror); 'sources' are other direct addresses. 'maps' are [number, title] (titles from the WAD's text file where it gives them, else MAPxx); 'preview' is the automap thumbnail file made by tools/gen_previews.py. Entries marked freeDistribution 'dwango' are numbered DWANGO packs given away by the DWANGO service and mirrored publicly, with no explicit licence text found (included on the owner's decision).",
+  "entries": [
+    {
+      "id": "dwango5",
+      "file": "DWANGO5.WAD",
+      "sha1": "6a92d2228bf609296b6899fed6f7e2bae55f64b0",
+      "size": 2109396,
+      "kind": "pwad",
+      "base": "doom2",
+      "deathmatch": true,
+      "maps": [
+        [
+          1,
+          "MAP01"
+        ],
+        [
+          2,
+          "MAP02"
+        ],
+        [
+          3,
+          "MAP03"
+        ],
+        [
+          4,
+          "MAP04"
+        ],
+        [
+          5,
+          "MAP05"
+        ],
+        [
+          6,
+          "MAP06"
+        ],
+        [
+          7,
+          "MAP07"
+        ],
+        [
+          8,
+          "MAP08"
+        ],
+        [
+          9,
+          "MAP09"
+        ],
+        [
+          10,
+          "MAP10"
+        ],
+        [
+          11,
+          "MAP11"
+        ],
+        [
+          12,
+          "MAP12"
+        ],
+        [
+          13,
+          "MAP13"
+        ],
+        [
+          14,
+          "MAP14"
+        ],
+        [
+          15,
+          "MAP15"
+        ],
+        [
+          16,
+          "MAP16"
+        ],
+        [
+          17,
+          "MAP17"
+        ],
+        [
+          18,
+          "MAP18"
+        ],
+        [
+          19,
+          "MAP19"
+        ],
+        [
+          20,
+          "MAP20"
+        ],
+        [
+          21,
+          "MAP21"
+        ],
+        [
+          22,
+          "MAP22"
+        ],
+        [
+          23,
+          "MAP23"
+        ],
+        [
+          24,
+          "MAP24"
+        ]
+      ],
+      "title": "DWANGO 5",
+      "authors": [
+        "DWANGO community authors",
+        "Rockt (Brett MacLean)",
+        "Asmo (RJ Pooch)"
+      ],
+      "year": "1990s",
+      "sources": [
+        {
+          "url": "https://allfearthesentinel.com/zandronum/download.php?file=dwango5.wad",
+          "archive": "wad"
+        }
+      ],
+      "page": "https://allfearthesentinel.com/zandronum/wads/",
+      "idgames": null,
+      "licence": "Free DWANGO release. No license text found.",
+      "text": "",
+      "notes": "The classic DWANGO pack: 24 deathmatch maps.",
+      "mapTitles": "none known: MAPxx",
+      "preview": "src/wads/previews/dwango5.json",
+      "freeDistribution": "dwango"
+    },
+    {
+      "id": "dwango1",
+      "file": "DWANGO1.WAD",
+      "sha1": "982fa05b6ca788841fd5d6c71605cd26a6055f7d",
+      "size": 1174664,
+      "kind": "pwad",
+      "base": "doom2",
+      "deathmatch": true,
+      "maps": [
+        [
+          1,
+          "MAP01"
+        ],
+        [
+          2,
+          "MAP02"
+        ],
+        [
+          3,
+          "MAP03"
+        ],
+        [
+          4,
+          "MAP04"
+        ],
+        [
+          5,
+          "MAP05"
+        ],
+        [
+          6,
+          "MAP06"
+        ],
+        [
+          7,
+          "MAP07"
+        ],
+        [
+          8,
+          "MAP08"
+        ],
+        [
+          9,
+          "MAP09"
+        ],
+        [
+          10,
+          "MAP10"
+        ],
+        [
+          11,
+          "MAP11"
+        ]
+      ],
+      "title": "DWANGO 1",
+      "authors": [
+        "Floss (compiler)",
+        "Wildski",
+        "Mancer",
+        "Ianco",
+        "Iceman",
+        "Midiguy"
+      ],
+      "year": "1990s",
+      "sources": [
+        {
+          "url": "https://allfearthesentinel.com/zandronum/download.php?file=dwango1.wad",
+          "archive": "wad"
+        }
+      ],
+      "page": "https://allfearthesentinel.com/zandronum/wads/",
+      "idgames": null,
+      "licence": "Its readme allows sharing it unchanged.",
+      "text": "",
+      "notes": "The first DWANGO pack: 11 maps, new music and sounds.",
+      "mapTitles": "none in its text file: MAPxx",
+      "preview": "src/wads/previews/dwango1.json"
+    },
+    {
+      "id": "dwango2",
+      "file": "DWANGO2.WAD",
+      "sha1": "800d7ebd68c8ccd1b727ba49dd9f35b9dae0a9f8",
+      "size": 1657495,
+      "kind": "pwad",
+      "base": "doom2",
+      "deathmatch": true,
+      "maps": [
+        [
+          1,
+          "MAP01"
+        ],
+        [
+          2,
+          "MAP02"
+        ],
+        [
+          3,
+          "MAP03"
+        ],
+        [
+          4,
+          "MAP04"
+        ],
+        [
+          5,
+          "MAP05"
+        ],
+        [
+          6,
+          "MAP06"
+        ],
+        [
+          7,
+          "MAP07"
+        ],
+        [
+          8,
+          "MAP08"
+        ],
+        [
+          9,
+          "MAP09"
+        ],
+        [
+          10,
+          "MAP10"
+        ],
+        [
+          11,
+          "MAP11"
+        ]
+      ],
+      "title": "DWANGO 2",
+      "authors": [
+        "DWANGO community authors"
+      ],
+      "year": "1990s",
+      "sources": [
+        {
+          "url": "https://allfearthesentinel.com/zandronum/download.php?file=dwango2.wad",
+          "archive": "wad"
+        }
+      ],
+      "page": "https://allfearthesentinel.com/zandronum/wads/",
+      "idgames": null,
+      "licence": "Free DWANGO release. No license text found.",
+      "text": "",
+      "notes": "11 deathmatch maps.",
+      "mapTitles": "none known: MAPxx",
+      "preview": "src/wads/previews/dwango2.json",
+      "freeDistribution": "dwango"
+    },
+    {
+      "id": "dwango3",
+      "file": "DWANGO3.WAD",
+      "sha1": "3fab688b5d87d0051bf790a0880bc130b04710ed",
+      "size": 1329567,
+      "kind": "pwad",
+      "base": "doom2",
+      "deathmatch": true,
+      "maps": [
+        [
+          1,
+          "MAP01"
+        ],
+        [
+          2,
+          "MAP02"
+        ],
+        [
+          3,
+          "MAP03"
+        ],
+        [
+          4,
+          "MAP04"
+        ],
+        [
+          5,
+          "MAP05"
+        ],
+        [
+          6,
+          "MAP06"
+        ],
+        [
+          7,
+          "MAP07"
+        ],
+        [
+          8,
+          "MAP08"
+        ],
+        [
+          9,
+          "MAP09"
+        ],
+        [
+          10,
+          "MAP10"
+        ],
+        [
+          11,
+          "MAP11"
+        ],
+        [
+          12,
+          "MAP12"
+        ],
+        [
+          13,
+          "MAP13"
+        ],
+        [
+          31,
+          "MAP31"
+        ]
+      ],
+      "title": "DWANGO 3",
+      "authors": [
+        "DWANGO community authors"
+      ],
+      "year": "1990s",
+      "sources": [
+        {
+          "url": "https://allfearthesentinel.com/zandronum/download.php?file=dwango3.wad",
+          "archive": "wad"
+        }
+      ],
+      "page": "https://allfearthesentinel.com/zandronum/wads/",
+      "idgames": null,
+      "licence": "Free DWANGO release. No license text found.",
+      "text": "",
+      "notes": "14 deathmatch maps.",
+      "mapTitles": "none known: MAPxx",
+      "preview": "src/wads/previews/dwango3.json",
+      "freeDistribution": "dwango"
+    },
+    {
+      "id": "dwango6",
+      "file": "DWANGO6.WAD",
+      "sha1": "88ef6304de6abe9a45d05fa3463ff049fbe1446d",
+      "size": 2697595,
+      "kind": "pwad",
+      "base": "doom2",
+      "deathmatch": true,
+      "maps": [
+        [
+          1,
+          "MAP01"
+        ],
+        [
+          2,
+          "MAP02"
+        ],
+        [
+          3,
+          "MAP03"
+        ],
+        [
+          4,
+          "MAP04"
+        ],
+        [
+          5,
+          "MAP05"
+        ],
+        [
+          6,
+          "MAP06"
+        ],
+        [
+          7,
+          "MAP07"
+        ],
+        [
+          8,
+          "MAP08"
+        ],
+        [
+          9,
+          "MAP09"
+        ],
+        [
+          10,
+          "MAP10"
+        ],
+        [
+          11,
+          "MAP11"
+        ],
+        [
+          12,
+          "MAP12"
+        ],
+        [
+          13,
+          "MAP13"
+        ],
+        [
+          14,
+          "MAP14"
+        ],
+        [
+          15,
+          "MAP15"
+        ],
+        [
+          16,
+          "MAP16"
+        ],
+        [
+          17,
+          "MAP17"
+        ],
+        [
+          18,
+          "MAP18"
+        ],
+        [
+          19,
+          "MAP19"
+        ],
+        [
+          20,
+          "MAP20"
+        ],
+        [
+          21,
+          "MAP21"
+        ],
+        [
+          22,
+          "MAP22"
+        ],
+        [
+          23,
+          "MAP23"
+        ],
+        [
+          24,
+          "MAP24"
+        ],
+        [
+          32,
+          "MAP32"
+        ]
+      ],
+      "title": "DWANGO 6",
+      "authors": [
+        "Lance Lancaster (Aikman, compiler)",
+        "DWANGO community authors"
+      ],
+      "year": "1990s",
+      "sources": [
+        {
+          "url": "https://allfearthesentinel.com/zandronum/download.php?file=dwango6.wad",
+          "archive": "wad"
+        }
+      ],
+      "page": "https://allfearthesentinel.com/zandronum/wads/",
+      "idgames": null,
+      "licence": "Free DWANGO release. No license text found.",
+      "text": "",
+      "notes": "25 deathmatch maps.",
+      "mapTitles": "none known: MAPxx",
+      "preview": "src/wads/previews/dwango6.json",
+      "freeDistribution": "dwango"
+    },
+    {
+      "id": "dwango7",
+      "file": "DWANGO7.WAD",
+      "sha1": "206261178a7c2bf39dbb5f8d389c15de68aad82c",
+      "size": 2315210,
+      "kind": "pwad",
+      "base": "doom2",
+      "deathmatch": true,
+      "maps": [
+        [
+          1,
+          "MAP01"
+        ],
+        [
+          2,
+          "MAP02"
+        ],
+        [
+          3,
+          "MAP03"
+        ],
+        [
+          4,
+          "MAP04"
+        ],
+        [
+          5,
+          "MAP05"
+        ],
+        [
+          6,
+          "MAP06"
+        ],
+        [
+          7,
+          "MAP07"
+        ],
+        [
+          8,
+          "MAP08"
+        ],
+        [
+          9,
+          "MAP09"
+        ],
+        [
+          10,
+          "MAP10"
+        ]
+      ],
+      "title": "DWANGO 7",
+      "authors": [
+        "DWANGO community authors"
+      ],
+      "year": "1990s",
+      "sources": [
+        {
+          "url": "https://allfearthesentinel.com/zandronum/download.php?file=dwango7.wad",
+          "archive": "wad"
+        }
+      ],
+      "page": "https://allfearthesentinel.com/zandronum/wads/",
+      "idgames": null,
+      "licence": "Free DWANGO release. No license text found.",
+      "text": "",
+      "notes": "10 deathmatch maps, new textures.",
+      "mapTitles": "none known: MAPxx",
+      "preview": "src/wads/previews/dwango7.json",
+      "freeDistribution": "dwango"
+    },
+    {
+      "id": "dwango8",
+      "file": "DWANGO8.WAD",
+      "sha1": "ed8d68a0a6528222182c2636a01ba2dd85736908",
+      "size": 1244450,
+      "kind": "pwad",
+      "base": "doom2",
+      "deathmatch": true,
+      "maps": [
+        [
+          1,
+          "Crypt"
+        ],
+        [
+          2,
+          "Danzig1"
+        ],
+        [
+          3,
+          "Fry"
+        ],
+        [
+          4,
+          "Gren"
+        ],
+        [
+          5,
+          "Abnorm"
+        ],
+        [
+          6,
+          "Vort1"
+        ],
+        [
+          7,
+          "Mancerx1"
+        ],
+        [
+          8,
+          "Connect2"
+        ],
+        [
+          9,
+          "Mancer7"
+        ],
+        [
+          10,
+          "Praxus"
+        ],
+        [
+          11,
+          "Swirl"
+        ],
+        [
+          12,
+          "Dweller1"
+        ],
+        [
+          13,
+          "X"
+        ],
+        [
+          14,
+          "Why"
+        ],
+        [
+          15,
+          "Smight"
+        ],
+        [
+          16,
+          "Carnage"
+        ],
+        [
+          17,
+          "Dweller17"
+        ],
+        [
+          18,
+          "Danzig"
+        ],
+        [
+          19,
+          "Penic"
+        ],
+        [
+          20,
+          "DNA"
+        ],
+        [
+          21,
+          "Dweller15"
+        ],
+        [
+          22,
+          "Crypt2"
+        ],
+        [
+          23,
+          "Danzig13"
+        ],
+        [
+          24,
+          "Vort2"
+        ]
+      ],
+      "title": "DWANGO 8",
+      "authors": [
+        "Smight (compiler)",
+        "B. Vannatta",
+        "Adrian Newman",
+        "Vortex",
+        "Mancer",
+        "Carl Killough",
+        "Dweller"
+      ],
+      "year": "1996",
+      "sources": [],
+      "page": "https://www.doomworld.com/idgames/levels/doom2/deathmatch/d-f/dwango8",
+      "idgames": {
+        "path": "levels/doom2/deathmatch/d-f/dwango8",
+        "member": "dwango8.wad",
+        "zipSize": 472707
+      },
+      "licence": "On idgames.",
+      "text": "Compiled by Smight, 1996.",
+      "notes": "24 deathmatch maps.",
+      "mapTitles": "dwango8.txt",
+      "preview": "src/wads/previews/dwango8.json"
+    },
+    {
+      "id": "dwango10",
+      "file": "DWANGO10.WAD",
+      "sha1": "37dc4236bec2a818c0e91916161ca4cecf519b38",
+      "size": 2711797,
+      "kind": "pwad",
+      "base": "doom2",
+      "deathmatch": true,
+      "maps": [
+        [
+          1,
+          "MAP01"
+        ],
+        [
+          2,
+          "MAP02"
+        ],
+        [
+          3,
+          "MAP03"
+        ],
+        [
+          4,
+          "MAP04"
+        ],
+        [
+          5,
+          "MAP05"
+        ],
+        [
+          6,
+          "MAP06"
+        ],
+        [
+          7,
+          "MAP07"
+        ],
+        [
+          8,
+          "MAP08"
+        ],
+        [
+          9,
+          "MAP09"
+        ],
+        [
+          10,
+          "MAP10"
+        ],
+        [
+          11,
+          "MAP11"
+        ],
+        [
+          12,
+          "MAP12"
+        ],
+        [
+          13,
+          "MAP13"
+        ],
+        [
+          14,
+          "MAP14"
+        ],
+        [
+          15,
+          "MAP15"
+        ],
+        [
+          16,
+          "MAP16"
+        ],
+        [
+          17,
+          "MAP17"
+        ],
+        [
+          18,
+          "MAP18"
+        ],
+        [
+          19,
+          "MAP19"
+        ],
+        [
+          20,
+          "MAP20"
+        ],
+        [
+          21,
+          "MAP21"
+        ],
+        [
+          22,
+          "MAP22"
+        ],
+        [
+          23,
+          "MAP23"
+        ],
+        [
+          24,
+          "MAP24"
+        ],
+        [
+          25,
+          "MAP25"
+        ],
+        [
+          26,
+          "MAP26"
+        ],
+        [
+          32,
+          "MAP32"
+        ]
+      ],
+      "title": "DWANGO 10",
+      "authors": [
+        "Bobby Pavlock (Xcalibur, compiler)",
+        "DWANGO community authors"
+      ],
+      "year": "1990s",
+      "sources": [
+        {
+          "url": "https://allfearthesentinel.com/zandronum/download.php?file=dwango10.wad",
+          "archive": "wad"
+        }
+      ],
+      "page": "https://allfearthesentinel.com/zandronum/wads/",
+      "idgames": null,
+      "licence": "Free DWANGO release. No license text found.",
+      "text": "",
+      "notes": "27 deathmatch maps.",
+      "mapTitles": "none known: MAPxx",
+      "preview": "src/wads/previews/dwango10.json",
+      "freeDistribution": "dwango"
+    },
+    {
+      "id": "dwango11",
+      "file": "DWANGO11.WAD",
+      "sha1": "df99d794ccfb699de5b85c5b3dc1f8f77c4ea9ef",
+      "size": 3830117,
+      "kind": "pwad",
+      "base": "doom2",
+      "deathmatch": true,
+      "maps": [
+        [
+          1,
+          "MAP01"
+        ],
+        [
+          2,
+          "MAP02"
+        ],
+        [
+          3,
+          "MAP03"
+        ],
+        [
+          4,
+          "MAP04"
+        ],
+        [
+          5,
+          "MAP05"
+        ],
+        [
+          6,
+          "MAP06"
+        ],
+        [
+          7,
+          "MAP07"
+        ],
+        [
+          8,
+          "MAP08"
+        ],
+        [
+          9,
+          "MAP09"
+        ],
+        [
+          10,
+          "MAP10"
+        ],
+        [
+          11,
+          "MAP11"
+        ],
+        [
+          12,
+          "MAP12"
+        ],
+        [
+          13,
+          "MAP13"
+        ],
+        [
+          14,
+          "MAP14"
+        ],
+        [
+          15,
+          "MAP15"
+        ],
+        [
+          16,
+          "MAP16"
+        ],
+        [
+          17,
+          "MAP17"
+        ],
+        [
+          18,
+          "MAP18"
+        ],
+        [
+          19,
+          "MAP19"
+        ],
+        [
+          20,
+          "MAP20"
+        ],
+        [
+          21,
+          "MAP21"
+        ],
+        [
+          22,
+          "MAP22"
+        ],
+        [
+          23,
+          "MAP23"
+        ],
+        [
+          24,
+          "MAP24"
+        ],
+        [
+          25,
+          "MAP25"
+        ],
+        [
+          26,
+          "MAP26"
+        ],
+        [
+          27,
+          "MAP27"
+        ],
+        [
+          28,
+          "MAP28"
+        ],
+        [
+          29,
+          "MAP29"
+        ],
+        [
+          30,
+          "MAP30"
+        ],
+        [
+          31,
+          "MAP31"
+        ],
+        [
+          32,
+          "MAP32"
+        ]
+      ],
+      "title": "DWANGO 11",
+      "authors": [
+        "Bengal",
+        "Rockett",
+        "Slacker",
+        "Xcalibur",
+        "LineAR",
+        "id Software (MAP12)"
+      ],
+      "year": "1990s",
+      "sources": [
+        {
+          "url": "https://allfearthesentinel.com/zandronum/download.php?file=dwango11.wad",
+          "archive": "wad"
+        }
+      ],
+      "page": "https://allfearthesentinel.com/zandronum/wads/",
+      "idgames": null,
+      "licence": "Free DWANGO release. No license text found.",
+      "text": "",
+      "notes": "The official DWANGO XI: 32 maps.",
+      "mapTitles": "none known: MAPxx",
+      "preview": "src/wads/previews/dwango11.json",
+      "freeDistribution": "dwango"
+    },
+    {
+      "id": "dwango12",
+      "file": "DWANGO12.WAD",
+      "sha1": "955f25ee9f86bce042e4a4b86a754951ff79517b",
+      "size": 2985916,
+      "kind": "pwad",
+      "base": "doom2",
+      "deathmatch": true,
+      "maps": [
+        [
+          1,
+          "MAP01"
+        ],
+        [
+          2,
+          "MAP02"
+        ],
+        [
+          3,
+          "MAP03"
+        ],
+        [
+          4,
+          "MAP04"
+        ],
+        [
+          5,
+          "MAP05"
+        ],
+        [
+          6,
+          "MAP06"
+        ],
+        [
+          7,
+          "MAP07"
+        ],
+        [
+          8,
+          "MAP08"
+        ],
+        [
+          9,
+          "MAP09"
+        ],
+        [
+          10,
+          "MAP10"
+        ],
+        [
+          11,
+          "MAP11"
+        ],
+        [
+          12,
+          "MAP12"
+        ],
+        [
+          13,
+          "MAP13"
+        ],
+        [
+          14,
+          "MAP14"
+        ],
+        [
+          15,
+          "MAP15"
+        ],
+        [
+          16,
+          "MAP16"
+        ],
+        [
+          17,
+          "MAP17"
+        ],
+        [
+          18,
+          "MAP18"
+        ],
+        [
+          19,
+          "MAP19"
+        ],
+        [
+          20,
+          "MAP20"
+        ],
+        [
+          21,
+          "MAP21"
+        ],
+        [
+          22,
+          "MAP22"
+        ],
+        [
+          23,
+          "MAP23"
+        ],
+        [
+          24,
+          "MAP24"
+        ],
+        [
+          25,
+          "MAP25"
+        ],
+        [
+          26,
+          "MAP26"
+        ],
+        [
+          27,
+          "MAP27"
+        ],
+        [
+          28,
+          "MAP28"
+        ]
+      ],
+      "title": "DWANGO 12",
+      "authors": [
+        "DWANGO community authors"
+      ],
+      "year": "1990s",
+      "sources": [
+        {
+          "url": "https://allfearthesentinel.com/zandronum/download.php?file=dwango12.wad",
+          "archive": "wad"
+        }
+      ],
+      "page": "https://allfearthesentinel.com/zandronum/wads/",
+      "idgames": null,
+      "licence": "Free DWANGO release. No license text found.",
+      "text": "",
+      "notes": "28 deathmatch maps.",
+      "mapTitles": "none known: MAPxx",
+      "preview": "src/wads/previews/dwango12.json",
+      "freeDistribution": "dwango"
+    },
+    {
+      "id": "dwango20",
+      "file": "DWANGO20.WAD",
+      "sha1": "6c1fe4913b3edd5da9388be81368aeddcb5f7a9a",
+      "size": 4240805,
+      "kind": "pwad",
+      "base": "doom2",
+      "deathmatch": true,
+      "maps": [
+        [
+          1,
+          "MAP01"
+        ],
+        [
+          2,
+          "MAP02"
+        ],
+        [
+          3,
+          "MAP03"
+        ],
+        [
+          4,
+          "MAP04"
+        ],
+        [
+          5,
+          "MAP05"
+        ],
+        [
+          6,
+          "MAP06"
+        ],
+        [
+          7,
+          "MAP07"
+        ],
+        [
+          8,
+          "MAP08"
+        ],
+        [
+          9,
+          "MAP09"
+        ],
+        [
+          10,
+          "MAP10"
+        ],
+        [
+          11,
+          "MAP11"
+        ],
+        [
+          12,
+          "MAP12"
+        ],
+        [
+          13,
+          "MAP13"
+        ],
+        [
+          14,
+          "MAP14"
+        ],
+        [
+          15,
+          "MAP15"
+        ],
+        [
+          16,
+          "MAP16"
+        ],
+        [
+          17,
+          "MAP17"
+        ],
+        [
+          18,
+          "MAP18"
+        ],
+        [
+          19,
+          "MAP19"
+        ],
+        [
+          20,
+          "MAP20"
+        ],
+        [
+          21,
+          "MAP21"
+        ],
+        [
+          22,
+          "MAP22"
+        ],
+        [
+          23,
+          "MAP23"
+        ],
+        [
+          24,
+          "MAP24"
+        ],
+        [
+          25,
+          "MAP25"
+        ],
+        [
+          26,
+          "MAP26"
+        ],
+        [
+          27,
+          "MAP27"
+        ],
+        [
+          28,
+          "MAP28"
+        ],
+        [
+          29,
+          "MAP29"
+        ],
+        [
+          30,
+          "MAP30"
+        ],
+        [
+          31,
+          "MAP31"
+        ],
+        [
+          32,
+          "MAP32"
+        ]
+      ],
+      "title": "DWANGO 20th Anniversary Edition",
+      "short": "DWANGO 20",
+      "authors": [
+        "Doomkid (compiler)",
+        "The Giggler",
+        "Timer",
+        "PiGMaN",
+        "Thrasher",
+        "Whiplash",
+        "TraversD",
+        "The Prophet",
+        "Shaft",
+        "Blue",
+        "Denis Moeller",
+        "Virgil Itliong",
+        "Dan Silver",
+        "Emilio Galasso",
+        "Warren Marshall",
+        "Alissa Colby",
+        "Tony Hafner",
+        "Chris Donges",
+        "Patrick Hook",
+        "Brent Marvich",
+        "Ted Peterson",
+        "Michael Daniels",
+        "Cory Malain"
+      ],
+      "year": "2014",
+      "sources": [],
+      "page": "https://www.doomworld.com/idgames/levels/doom2/deathmatch/megawads/dwango20",
+      "idgames": {
+        "path": "levels/doom2/deathmatch/megawads/dwango20",
+        "member": "DWANGO20.WAD",
+        "zipSize": 1282926
+      },
+      "licence": "On idgames. Free to share with its text files.",
+      "text": "",
+      "notes": "31 maps from 1994-98, for DWANGO's 20th anniversary.",
+      "mapTitles": "none in its text file: MAPxx",
+      "preview": "src/wads/previews/dwango20.json"
+    },
+    {
+      "id": "greenwar",
+      "file": "GREENWAR.WAD",
+      "sha1": "f0d1e55fc75f394e03b9a12dfa55af105b41d52b",
+      "size": 1061562,
+      "kind": "pwad",
+      "base": "doom2",
+      "deathmatch": true,
+      "maps": [
+        [
+          1,
+          "MAP01"
+        ],
+        [
+          2,
+          "MAP02"
+        ],
+        [
+          3,
+          "MAP03"
+        ],
+        [
+          4,
+          "MAP04"
+        ],
+        [
+          5,
+          "MAP05"
+        ],
+        [
+          6,
+          "MAP06"
+        ],
+        [
+          7,
+          "MAP07"
+        ],
+        [
+          8,
+          "MAP08"
+        ],
+        [
+          9,
+          "MAP09"
+        ],
+        [
+          10,
+          "MAP10"
+        ],
+        [
+          11,
+          "MAP11"
+        ],
+        [
+          12,
+          "MAP12"
+        ],
+        [
+          13,
+          "MAP13"
+        ],
+        [
+          14,
+          "MAP14"
+        ],
+        [
+          15,
+          "MAP15"
+        ],
+        [
+          16,
+          "MAP16"
+        ],
+        [
+          17,
+          "MAP17"
+        ],
+        [
+          18,
+          "MAP18"
+        ],
+        [
+          19,
+          "MAP19"
+        ],
+        [
+          20,
+          "MAP20"
+        ],
+        [
+          21,
+          "MAP21"
+        ],
+        [
+          22,
+          "MAP22"
+        ],
+        [
+          23,
+          "MAP23"
+        ],
+        [
+          24,
+          "MAP24"
+        ],
+        [
+          25,
+          "MAP25"
+        ],
+        [
+          26,
+          "MAP26"
+        ],
+        [
+          27,
+          "MAP27"
+        ],
+        [
+          28,
+          "MAP28"
+        ],
+        [
+          29,
+          "MAP29"
+        ],
+        [
+          30,
+          "MAP30"
+        ],
+        [
+          31,
+          "MAP31"
+        ],
+        [
+          32,
+          "MAP32"
+        ]
+      ],
+      "title": "Green War",
+      "authors": [
+        "Jason \"Hellbent\" Root"
+      ],
+      "year": "2002",
+      "sources": [
+        {
+          "url": "https://allfearthesentinel.com/zandronum/download.php?file=greenwar.wad",
+          "archive": "wad"
+        }
+      ],
+      "page": "https://www.doomworld.com/idgames/levels/doom2/deathmatch/Ports/g-i/greenwar",
+      "idgames": {
+        "path": "levels/doom2/deathmatch/Ports/g-i/greenwar",
+        "member": "GreenWar.wad",
+        "zipSize": 374719
+      },
+      "licence": "On idgames. Free to share with its text file.",
+      "text": "",
+      "notes": "32 deathmatch maps for 2-4 players.",
+      "mapTitles": "none in its text file: MAPxx",
+      "preview": "src/wads/previews/greenwar.json"
+    },
+    {
+      "id": "chexdeh",
+      "file": "CHEX.DEH",
+      "sha1": "08cb5b52ba35c0ead5ab114aa8270116b7ae69f5",
+      "size": 20367,
+      "kind": "deh",
+      "base": "chex",
+      "helper": true,
+      "title": "chex.exe dehacked patch",
+      "authors": [
+        "Simon Howard"
+      ],
+      "year": "2008",
+      "sources": [],
+      "page": "https://www.doomworld.com/idgames/themes/chex/chexdeh",
+      "idgames": {
+        "path": "themes/chex/chexdeh",
+        "member": "chex.deh",
+        "zipSize": 9250
+      },
+      "licence": "Free to use (its author claims no copyright).",
+      "text": "",
+      "notes": "Used automatically with your chex.wad."
+    }
+  ],
+  "excluded": [
+    {
+      "id": "dwango4",
+      "reason": "No public copy found (not on idgames or Sentinel's Playground)."
+    },
+    {
+      "id": "dwango9",
+      "reason": "No public copy found; reportedly lost or never released (files named dwango9.wad online are a 2004 fan-made set)."
+    },
+    {
+      "id": "dwango21",
+      "reason": "On idgames (levels/doom2/deathmatch/Ports/megawads), but Hexen-format maps with ZDoom features (BEHAVIOR, MAPINFO): Crispy Doom cannot run it."
+    }
+  ]
+}

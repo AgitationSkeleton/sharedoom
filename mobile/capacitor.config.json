@@ -1,0 +1,8 @@
+{
+  "appId": "xyz.viosarcade.sharedoom",
+  "appName": "ShareDoom",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#000000"
+  }
+}

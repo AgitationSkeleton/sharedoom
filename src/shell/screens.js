@@ -1,0 +1,506 @@
+// Screen definitions for the shell menu. Each function returns a screen
+// object for Menu (see menu.js); `app` supplies actions and state.
+
+import { IWADS, PWADS, SKILLS, UN, UN_SKILL, iwadById, LIMEWAR_INFO, newSeed, parseSeed, seedText } from './catalog.js';
+import { settings, update, ACTIONS, GAME_OPTIONS, MUSIC_SYNTHS, resetBindings, cleanName, exportText, parseExport } from './settings.js';
+import { gm, SOUNDFONT } from '../engine/music.js';
+import { FREEDOOM_CONTRIBUTORS } from './credits-data.js';
+import { fullscreen } from './fullscreen.js';
+import { onlineScreens } from './screens-online.js';
+import { localScreens } from './screens-local.js';
+import { botSkillItem } from './screens-rules.js';
+import { VERSION } from '../version.js';
+import { libraryGames, wadCredits } from './screens-wads.js';
+import { isSkirmish } from './rules.js';
+import { library, iwadGame, chooseFile } from '../wads/library.js';
+import { saveScreens } from './screens-saves.js';
+import { crtItems } from './crt.js';
+import { scoresScreen } from './screens-scores.js';
+
+export function screens(app) {
+  const S = {};
+  const lib = libraryGames(app, S);     // your own IWADs and PWADs (src/wads/library.js)
+  const saves = saveScreens(app, S);    // Save Game / Load Game (screens-saves.js)
+
+  S.main = () => ({
+    logo: true,
+    big: true,
+    items: [
+      { type: 'action', label: 'Singleplayer', run: () => app.menu.push(S.newGame()) },
+      { type: 'action', label: 'Multiplayer', run: () => app.menu.push(S.multiplayer()) },
+      { type: 'action', label: 'Screensaver', run: () => app.startSaver() },
+      { type: 'action', label: 'High Scores', run: () => app.menu.push(scoresScreen(app)) },
+      { type: 'action', label: 'Options', run: () => app.menu.push(S.options()) },
+      { type: 'action', label: 'Credits', run: () => app.menu.push(S.credits()) },
+    ],
+  });
+
+  S.newGame = () => ({
+    title: 'Singleplayer',
+    items: () => [
+      ...IWADS.map((w) => ({
+        type: 'action',
+        label: w.title,
+        // (episodes that bring their own PWAD, e.g. FreeDM's LIMEWAR, have their own entry below)
+        run: () => {
+          const eps = w.episodes.filter((e) => !e.files?.length);
+          return eps.length > 1 ? app.menu.push(S.episodes({ ...w, episodes: eps })) : S.play(w, eps[0] || w.episodes[0]);
+        },
+      })),
+      ...lib.iwads(),
+      { type: 'gap' },
+      ...PWADS.map((p) => ({
+        type: 'action',
+        label: p.author ? `${p.title}  by ${p.author}` : p.title,
+        // single-player plays it on its own IWAD (LIMEWAR: FreeDM); "Play on" only when the
+        // player has added a commercial IWAD it also runs on (e.g. Doom II)
+        run: () => {
+          const own = iwadById(p.play || p.bases[0]);
+          const extra = commercialBases(p);
+          return extra.length ? app.menu.push(S.base(p, own, extra)) : S.play(own, p.episodes[0]);
+        },
+      })),
+      ...lib.pwads(),
+      { type: 'gap' },
+      { type: 'action', label: 'Randomizer', run: () => app.menu.push(S.rando()) },
+      lib.tab(),
+      saves.loadItem(),
+    ],
+  });
+
+  // The commercial IWADs from the player's library a bundled add-on also runs on (MAPxx: Doom II family).
+  const commercialBases = (pwad) => {
+    try {
+      const games = pwad.commercialBases || ['doom2', 'plutonia', 'tnt'];
+      return library.list({ kind: 'iwad' }).filter((e) => e.commercial && games.includes(e.game)).map((e) => iwadGame(e));
+    } catch (e) { return []; }
+  };
+
+  // An add-on game (PWAD): its own IWAD or one of the player's commercial IWADs, then the skill.
+  S.base = (pwad, own, extra) => ({
+    title: pwad.title,
+    items: [
+      { type: 'heading', label: 'Play on' },
+      ...[own, ...extra].map((g) => ({ type: 'action', label: g.title, run: () => S.play(g, pwad.episodes[0]) })),
+    ],
+  });
+
+  // ---- the Randomizer: an IWAD (no deathmatch sets), its episode, the skill, then a game
+  // where every placed thing may become another (engine/src/doom/sd_rando.c). Doom Shareware
+  // asks first whether Freedoom 2's monsters and items join the pool.
+  let randoSeedText = '';
+  S.rando = () => ({
+    title: 'Randomizer',
+    items: () => [
+      ...IWADS.filter((w) => !w.deathmatch).map((w) => ({ type: 'action', label: w.title, run: () => randoIwad(w) })),
+      ...lib.iwads((g) => randoIwad(g), (e) => e.game !== 'freedm'),
+      { type: 'gap' },
+      { type: 'text', label: 'Seed', max: 12, placeholder: 'Random', get: () => randoSeedText, set: (v) => { randoSeedText = String(v).trim(); } },
+    ],
+  });
+  const randoIwad = (w) => {
+    const eps = w.episodes.filter((e) => !e.files?.length && !e.deathmatch);
+    const play = (iwad, ep) => app.menu.push(S.skill(iwad, ep, { rando: true }));
+    return eps.length > 1 ? app.menu.push(S.episodes({ ...w, episodes: eps }, play)) : play(w, eps[0] || w.episodes[0]);
+  };
+  const randoStart = (iwad, ep, skill) => {
+    const seed = parseSeed(randoSeedText) ?? newSeed();
+    if (iwad.id !== 'doom1') { app.startGame(iwad, ep, skill, { rando: { seed } }); return; }
+    app.menu.push({
+      title: 'Randomizer',
+      items: [
+        P('Include Freedoom 2 monsters and items?', { center: true }),
+        GAP,
+        { type: 'action', label: 'Yes', run: () => app.startGame(iwad, ep, skill, { rando: { seed, fd2: true } }) },
+        { type: 'action', label: 'No', run: () => app.startGame(iwad, ep, skill, { rando: { seed, fd2: false } }) },
+      ],
+    });
+  };
+
+  S.episodes = (iwad, play = S.play) => ({
+    titlePic: iwad.id === 'doom1' ? 'M_EPISOD' : null,
+    title: 'Which Episode?',
+    items: [
+      ...iwad.episodes.map((ep, i) => ({
+        type: 'action',
+        label: ep.author ? `${ep.title}  by ${ep.author}` : ep.title,
+        run: () => {
+          update({ lastGame: { iwad: iwad.id, episode: i, skill: settings.lastGame.skill } });
+          play(iwad, ep);
+        },
+      })),
+    ],
+  });
+
+  // A game from the Singleplayer menu: a skirmish (FreeDM, LIMEWAR, the Deathmatch episodes)
+  // starts at once on I'm too young to die (the bots have their own skill); the rest asks.
+  S.play = (iwad, ep) => (isSkirmish(iwad, ep) ? app.startGame(iwad, ep, 0) : app.menu.push(S.skill(iwad, ep)));
+
+  // (single player only: Ultra Nightmare is offered here and nowhere else)
+  S.skill = (iwad, ep, { rando = false } = {}) => {
+    const family = app.theme().name === 'doom' ? 'doom' : 'freedoom';
+    const go = (i) => {
+      update({ lastGame: { ...settings.lastGame, iwad: iwad.id, skill: i } });
+      if (rando) randoStart(iwad, ep, i);
+      else app.startGame(iwad, ep, i);
+    };
+    return {
+      titlePic: 'M_SKILL',
+      title: 'Choose Skill Level',
+      big: true,
+      items: [
+        ...SKILLS.map((sk, i) => ({ type: 'action', pic: sk.pic, label: sk[family], run: () => go(i) })),
+        { type: 'action', label: UN[family], run: () => go(UN_SKILL) },
+      ],
+      selectIndex: Math.min(settings.lastGame.skill, UN_SKILL),
+    };
+  };
+
+  // Multiplayer: online rooms (screens-online.js); splitscreen and bots join this menu later.
+  const online = onlineScreens(app, S);
+  S.multiplayer = () => online.multiplayer();
+
+  // The Doom 1 look and the music source change the game's WADs. On the title the attract loop just
+  // restarts; a game has to be reloaded (saved and loaded again with the new WADs; a skirmish or
+  // splitscreen game, which cannot be saved, starts its map again), so it asks first; and a
+  // network game, where every player must load the same WADs, cannot change them at all.
+  const wadsLocked = () => !!app.netgame || !!app.current?.rando || !!app.current?.un;   // (no saves to reload with)
+  const changeWads = (patch) => {
+    const inGame = (app.state === 'game' || app.state === 'paused') && !!app.current;
+    if (!inGame) { update(patch); app.swapAssets(); if (settings.theme === 'auto') app.applyTheme(); return; }
+    const saves = !app.current.local && !(app.current.args || []).includes('-sdrules');   // (a skirmish carries rules)
+    app.menu.push({
+      title: 'Reload the Game?',
+      items: [
+        P(saves ? 'This changes the game\'s WADs, so the game reloads: it is saved and loaded again with the change.'
+          : 'This changes the game\'s WADs, so the game reloads and its map starts again.', { center: true }),
+        GAP,
+        { type: 'action', label: 'Reload', run: () => { app.menu.pop(); update(patch); app.swapAssets(); if (settings.theme === 'auto') app.applyTheme(); } },
+        { type: 'action', label: 'Cancel', run: () => app.menu.pop() },
+      ],
+    });
+  };
+
+  S.options = () => ({
+    titlePic: 'M_OPTTTL',
+    title: 'Options',
+    items: () => [
+      { type: 'text', label: 'Player name', get: () => settings.name, set: (v) => update({ name: cleanName(v) }) },
+      { type: 'choice', label: 'Theme', options: [['auto', 'Auto'], ['doom', 'Doom'], ['freedoom', 'Freedoom'], ['freedm', 'FreeDM']],
+        get: () => settings.theme, set: (v) => { update({ theme: v }); app.applyTheme(); } },
+      { type: 'choice', label: 'Title screen', options: IWADS.map((w) => [w.id, w.title]),
+        get: () => settings.titleIwad, set: (v) => { update({ titleIwad: v }); app.applyTheme(); app.titleChanged(); } },
+      { type: 'toggle', label: 'Doom 1 look on Freedoom', get: () => settings.doom1Overlay, disabled: wadsLocked(),
+        set: (v) => changeWads({ doom1Overlay: v }) },
+      ...(wadsLocked() ? [P(app.netgame ? 'Locked during a network game.' : 'Locked during this run.', { center: true, color: 'gray' })] : []),
+      { type: 'gap' },
+      { type: 'action', label: 'Game', run: () => app.menu.push(S.game()) },
+      { type: 'action', label: 'Video', run: () => app.menu.push(S.video()) },
+      { type: 'action', label: 'Sound', run: () => app.menu.push(S.sound()) },
+      { type: 'action', label: 'Controls', run: () => app.menu.push(S.controls()) },
+      { type: 'action', label: 'App', run: () => app.menu.push(S.app()) },
+      { type: 'action', label: 'Import/Export', run: () => app.menu.push(S.transfer()) },
+    ],
+  });
+
+  // Settings to and from a file or the clipboard (the Android app can't save files).
+  const done = (msg) => app.menu.push(S.message('Settings', [msg]));
+  const importFrom = (text) => {
+    const next = parseExport(text);
+    if (!next) return done('Not a ShareDoom settings file.');
+    const { doom1Overlay, music, musicSynth, ...rest } = next;
+    const title = settings.titleIwad;
+    update(rest);
+    app.applyTheme();
+    if (settings.titleIwad !== title) app.titleChanged();
+    if (musicSynth !== settings.musicSynth) chooseSynth(musicSynth);
+    const wads = {};
+    if (doom1Overlay !== settings.doom1Overlay) wads.doom1Overlay = doom1Overlay;
+    if (music !== settings.music) wads.music = music;
+    if (Object.keys(wads).length && !wadsLocked()) { app.menu.pop(); changeWads(wads); return; }
+    done(Object.keys(wads).length ? 'Imported. The Doom 1 look and music stay as they are in this game.' : 'Imported.');
+  };
+  S.transfer = () => ({
+    title: 'Import/Export',
+    items: () => [
+      { type: 'action', label: 'Export to file', run: () => {
+        const url = URL.createObjectURL(new Blob([exportText()], { type: 'application/json' }));
+        const a = Object.assign(document.createElement('a'), { href: url, download: 'sharedoom-settings.json' });
+        document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+      } },
+      { type: 'action', label: 'Import from file', run: async () => {
+        const file = await chooseFile('.json,application/json');
+        if (file) importFrom(file.size < 1e6 ? await file.text() : '');
+      } },
+      { type: 'action', label: 'Copy to clipboard', run: async () => {
+        try { await navigator.clipboard.writeText(exportText()); done('Copied.'); } catch { done('The clipboard is not available.'); }
+      } },
+      { type: 'action', label: 'Paste from clipboard', run: async () => {
+        let text;
+        try { text = await navigator.clipboard.readText(); } catch { return done('The clipboard is not available.'); }
+        importFrom(text);
+      } },
+    ],
+  });
+
+  // Crispy Doom's own options and the vanilla fixes, applied at once.
+  S.game = () => ({
+    title: 'Game',
+    items: () => [
+      { type: 'heading', label: 'Skirmish', left: true },
+      botSkillItem(() => settings.botSkill, (v) => update({ botSkill: v })),
+      { type: 'heading', label: 'Online', left: true },
+      { type: 'toggle', label: 'Warn about custom WADs', get: () => settings.warnCustomWads, set: (v) => update({ warnCustomWads: v }) },
+      ...GAME_OPTIONS.map(([name, label, options]) => (options
+      ? { type: 'choice', label, options, get: () => settings.game[name],
+          set: (v) => update({ game: { ...settings.game, [name]: v } }) }
+      : { type: 'heading', label: name, left: true })),
+    ],
+  });
+
+  S.video = () => ({
+    title: 'Video',
+    items: () => [
+      ...(fullscreen.supported ? [{ type: 'toggle', label: 'Fullscreen', get: () => fullscreen.on,
+        set: (v) => fullscreen.set(v).then(() => app.menu.render()) }] : []),
+      { type: 'choice', label: 'Aspect ratio',
+        options: [['fill', 'Fill window'], ['16:9', '16:9'], ['16:10', '16:10'], ['21:9', '21:9'], ['4:3', 'Original 4:3']],
+        get: () => settings.aspect, set: (v) => update({ aspect: v }) },
+      { type: 'toggle', label: 'High resolution', get: () => settings.hires, set: (v) => update({ hires: v }) },
+      { type: 'toggle', label: 'Smooth framerate', get: () => settings.uncapped, set: (v) => update({ uncapped: v }) },
+      { type: 'toggle', label: 'Crosshair', get: () => settings.crosshair, set: (v) => update({ crosshair: v }) },
+      { type: 'slider', label: 'Screen size', min: 3, max: 11, get: () => settings.screenSize, set: (v) => update({ screenSize: v }) },
+      ...crtItems(app),
+    ],
+  });
+
+  S.sound = () => ({
+    titlePic: 'M_SVOL',
+    title: 'Sound Volume',
+    items: () => [
+      { type: 'slider', label: 'Sound effects', min: 0, max: 15, get: () => settings.sfxVolume, set: (v) => update({ sfxVolume: v }) },
+      { type: 'slider', label: 'Music', min: 0, max: 15, get: () => settings.musicVolume, set: (v) => update({ musicVolume: v }) },
+      // (Doom's music on Freedoom comes with the Doom 1 look)
+      { type: 'choice', label: 'Music', options: [['doom', 'Doom'], ['freedoom', 'Freedoom']], disabled: wadsLocked() || !settings.doom1Overlay,
+        get: () => settings.music, set: (v) => changeWads({ music: v }) },
+      // (a local choice, also in a network game: it changes no WAD and applies at once)
+      { type: 'dropdown', label: 'Music synth', options: MUSIC_SYNTHS, get: () => settings.musicSynth, set: (v) => chooseSynth(v) },
+      ...synthStatus(),
+      { type: 'toggle', label: 'Menu sounds', get: () => settings.uiSounds, set: (v) => update({ uiSounds: v }) },
+    ],
+  });
+
+  // General MIDI needs its SoundFont: asked once before the download, then kept in the browser.
+  const chooseSynth = async (v) => {
+    if (v !== 'gm' || gm.ready || gm.state === 'loading' || (await gm.cached())) {
+      update({ musicSynth: v });
+      if (v === 'gm') loadGm('opl3');
+      return;
+    }
+    const before = settings.musicSynth;
+    app.menu.push({
+      title: 'General MIDI',
+      items: [
+        P(`Download the SoundFont? (${Math.round(SOUNDFONT.size / 1e6)} MB, once)`, { center: true }),
+        GAP,
+        { type: 'action', label: 'Download', run: () => { app.menu.pop(); update({ musicSynth: 'gm' }); loadGm(before); } },
+        { type: 'action', label: 'Cancel', run: () => app.menu.pop() },
+      ],
+    });
+  };
+  const loadGm = (fallback) => gm.load().then((ok) => {
+    if (ok || settings.musicSynth !== 'gm') return;
+    update({ musicSynth: fallback === 'gm' ? 'opl3' : fallback });
+    app.menu.push(S.message('General MIDI', ['The SoundFont could not be downloaded.', 'The music stays on OPL.']));
+  });
+  const synthStatus = () => {
+    if (settings.musicSynth !== 'gm' || gm.ready) return [];
+    const text = gm.state === 'loading' ? `Downloading the SoundFont: ${Math.round(gm.progress * 100)}%`
+      : gm.state === 'failed' ? 'No SoundFont: playing OPL3.' : '';
+    return text ? [P(text, { center: true, color: 'gray' })] : [];
+  };
+
+  S.controls = () => ({
+    title: 'Controls',
+    items: () => [
+      { type: 'slider', label: 'Mouse speed', min: 0, max: 20, get: () => settings.mouseSensitivity, set: (v) => update({ mouseSensitivity: v }) },
+      { type: 'toggle', label: 'Mouse look', get: () => settings.mouseLook, set: (v) => update({ mouseLook: v }) },
+      { type: 'toggle', label: 'Invert mouse Y', get: () => settings.invertY, set: (v) => update({ invertY: v }) },
+      { type: 'toggle', label: 'Always run', get: () => settings.autorun, set: (v) => update({ autorun: v }) },
+      { type: 'gap' },
+      { type: 'action', label: 'Key bindings', run: () => app.menu.push(S.bindings()) },
+      { type: 'action', label: 'Gamepad', run: () => app.menu.push(S.gamepad()) },
+      { type: 'action', label: 'Touch controls', run: () => app.menu.push(S.touch()) },
+    ],
+  });
+
+  // As the Controls and Settings screens of Doom Classic for iOS.
+  const size = (v) => 64 + v * 8;                 // stick size 64..128 in 9 steps
+  const sizeStep = (v) => Math.round((v - 64) / 8);
+  const askMotion = async () => {
+    // iOS Safari only reports tilt after asking, from a tap.
+    const DM = window.DeviceMotionEvent;
+    if (DM?.requestPermission) { try { await DM.requestPermission(); } catch { /* denied */ } }
+  };
+  S.touch = () => ({
+    title: 'Touch Controls',
+    items: () => [
+      { type: 'choice', label: 'Touch controls', options: [['auto', 'On touch screens'], ['on', 'Always'], ['off', 'Off']],
+        get: () => settings.touchControls, set: (v) => update({ touchControls: v }) },
+      { type: 'choice', label: 'Layout',
+        options: [[0, 'Single thumbpad'], [1, 'Dual thumbpad'], [2, 'Direction wheel']],
+        get: () => settings.touchScheme, set: (v) => update({ touchScheme: v, touchLayout: null }) },
+      { type: 'action', label: 'Move the controls', run: () => app.editTouchLayout() },
+      { type: 'gap' },
+      { type: 'slider', label: 'Move stick size', min: 0, max: 8,
+        get: () => sizeStep(settings.touchMoveSize), set: (v) => update({ touchMoveSize: size(v) }) },
+      { type: 'slider', label: 'Turn stick size', min: 0, max: 8,
+        get: () => sizeStep(settings.touchTurnSize), set: (v) => update({ touchTurnSize: size(v) }) },
+      { type: 'slider', label: 'Tilt move speed', min: 0, max: 10, get: () => settings.tiltMove,
+        set: (v) => { if (v && !settings.tiltMove) askMotion(); update({ tiltMove: v, tiltTurn: v ? 0 : settings.tiltTurn }); } },
+      { type: 'slider', label: 'Tilt turn speed', min: 0, max: 10, get: () => settings.tiltTurn,
+        set: (v) => { if (v && !settings.tiltTurn) askMotion(); update({ tiltTurn: v, tiltMove: v ? 0 : settings.tiltMove }); } },
+      { type: 'gap' },
+      { type: 'toggle', label: 'Center sticks', get: () => settings.centerSticks, set: (v) => update({ centerSticks: v }) },
+      { type: 'toggle', label: 'Ramp turn', get: () => settings.rampTurn, set: (v) => update({ rampTurn: v }) },
+      { type: 'toggle', label: 'Auto use', get: () => settings.autoUse, set: (v) => { update({ autoUse: v }); app.touchSettingsChanged(); } },
+      { type: 'toggle', label: 'Show controls', get: () => settings.drawControls, set: (v) => update({ drawControls: v }) },
+    ],
+  });
+
+  S.bindings = () => ({
+    title: 'Key Bindings',
+    hint: 'ENTER REBIND - DEL CLEAR - ESC BACK',
+    items: () => [
+      ...ACTIONS.map(([id, label]) => ({
+        type: 'bind', label,
+        get: () => settings.bindings[id],
+        set: (slot, code) => {
+          const b = { ...settings.bindings };
+          // A key does one thing: remove it from any other action first.
+          if (code) for (const k of Object.keys(b)) b[k] = b[k].map((c) => (c === code ? '' : c));
+          const mine = [...b[id]];
+          mine[slot] = code;
+          b[id] = mine;
+          update({ bindings: b });
+        },
+      })),
+      { type: 'gap' },
+      { type: 'action', label: 'Reset to defaults', run: () => { resetBindings(); app.menu.render(); } },
+    ],
+  });
+
+  // ---- credits: one page per game ----------------------------------------
+
+  // text pages: paragraphs centred unless they say otherwise
+  const page = (title, items) => ({ title, page: true, items: items.map((it) => (it && it.type === 'para' && it.center === undefined ? { ...it, center: true } : it)) });
+  const H = (label) => ({ type: 'heading', label });
+  const P = (text, extra = {}) => ({ type: 'para', text, ...extra });
+  const GAP = { type: 'gap' };
+  const RULE = { type: 'rule' };
+
+  S.credits = () => ({
+    title: 'Credits',
+    items: [
+      { type: 'action', label: 'ShareDoom', run: () => app.menu.push(S.creditsShareDoom()) },
+      { type: 'action', label: 'Doom Shareware', run: () => app.menu.push(S.creditsDoom()) },
+      { type: 'action', label: 'Freedoom: Phase 1 and 2', run: () => app.menu.push(S.creditsFreedoom('freedoom2', 'Freedoom')) },
+      { type: 'action', label: 'FreeDM', run: () => app.menu.push(S.creditsFreedoom('freedm', 'FreeDM')) },
+      { type: 'action', label: 'LIMEWAR', run: () => app.menu.push(S.creditsLimewar()) },
+      { type: 'action', label: 'Add-on WADs', run: () => app.menu.push(wadCredits()) },
+      { type: 'gap' },
+      { type: 'action', label: 'Licenses', run: () => app.menu.push(S.licences()) },
+    ],
+  });
+
+  S.creditsShareDoom = () => page('ShareDoom', [
+    P('Made by Vio.', { center: true, color: 'gold' }),
+    P(VERSION === 'dev' ? 'Development copy.' : `Version ${VERSION}.`, { center: true }),
+    RULE,
+    H('Engine'),
+    P('Crispy Doom by Fabian Greffrath, from Chocolate Doom by Simon Howard and the Doom source by id Software.'),
+    H('Bots, teams and CTF'),
+    P('From Doom 64 Splitscreen by Vio.'),
+    H('Touch controls'),
+    P('Based on Doom Classic for iOS by id Software.'),
+    H('Music'),
+    P('OPL3 emulation: Nuked OPL3 by Alexey Khokholov.'),
+    P('DMXOPL3 instrument bank by sneakernets.'),
+    P('General MIDI: SpessaSynth by Spessasus, TimGM6mb by Tim Brechbill.'),
+    H('Built with'),
+    P('Emscripten, WebAssembly and SDL2.'),
+  ]);
+
+  S.creditsDoom = () => page('Doom', [
+    { type: 'picture', canvas: () => app.picture('doom1', 'CREDIT') },
+    GAP,
+    P('Doom Shareware (c) 1993 id Software.', { center: true, color: 'gold' }),
+    P('Knee-Deep in the Dead, the shareware episode, shared unmodified.', { center: true }),
+  ]);
+
+  S.creditsFreedoom = (iwadId, name) => page(name, [
+    { type: 'picture', canvas: () => app.picture(iwadId, 'CREDIT') },
+    GAP,
+    P(`${name} is by the Freedoom project and its contributors. BSD-style license.`, { center: true, color: 'gold' }),
+    P('freedoom.github.io', { center: true }),
+    RULE,
+    H('Contributors'),
+    { type: 'info', lines: FREEDOOM_CONTRIBUTORS, color: 'white' },
+  ]);
+
+  S.creditsLimewar = () => {
+    const lw = LIMEWAR_INFO;
+    return page('LIMEWAR', [
+      P('A deathmatch level set by Vio.', { center: true, color: 'gold' }),
+      RULE,
+      H('Levels'),
+      { type: 'info', lines: lw.maps.map(([n, title]) => `MAP${String(n).padStart(2, '0')}  ${title}`) },
+      RULE,
+      H('Music'),
+      P('Remixes and covers by SilentZorah (ZoraSoft.net).'),
+    ]);
+  };
+
+  S.licences = () => page('Licenses', [
+    H('ShareDoom'),
+    P('GNU GPL 3. Crispy Doom and Chocolate Doom: GPL 2 or later. Bots, teams, CTF and mutators from Doom 64 Splitscreen by Vio: GPL 3.', { center: true }),
+    H('Freedoom and FreeDM'),
+    P('BSD-style license.', { center: true }),
+    H('Doom Shareware'),
+    P('(C) id Software. Shareware, shared unmodified.', { center: true }),
+    H('LIMEWAR'),
+    P('By Vio. Free to share and change, with credit.', { center: true }),
+    H('Music synths'),
+    P('DMXOPL3 by sneakernets: MIT.', { center: true }),
+    P('SpessaSynth by Spessasus: Apache 2.0.', { center: true }),
+    P('TimGM6mb by Tim Brechbill and David Bolton: GPL 2.', { center: true }),
+    H('Country flags'),
+    P('country-flag-icons by catamphetamine: MIT.', { center: true }),
+  ]);
+  S.pause = () => ({
+    titlePic: 'M_PAUSE',
+    title: 'Paused',
+    big: true,
+    onBack: () => { app.resume(); return false; },
+    items: [
+      { type: 'action', label: 'Resume', run: () => app.resume() },
+      { type: 'action', label: 'Options', run: () => app.menu.push(S.options()) },
+      ...saves.pauseItems(),            // (plain single-player games only)
+      { type: 'action', label: 'Quit Game', pic: 'M_QUITG', run: () => app.quitToTitle() },
+      ...runInfo(),
+    ],
+  });
+  // Ultra Nightmare and the Randomizer's seed, under the pause menu
+  const runInfo = () => {
+    const c = app.current;
+    if (!c || (!c.un && !c.rando)) return [];
+    const parts = [c.un ? 'Ultra Nightmare' : null, c.rando ? `Seed ${seedText(c.rando.seed)}` : null].filter(Boolean);
+    return [GAP, P(parts.join('   '), { center: true, color: c.un ? 'red' : 'gray' })];
+  };
+
+  S.message = (title, lines) => ({ title, items: [{ type: 'info', lines }] });
+
+  localScreens(app, S);
+  return S;
+}

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ShareDoom engine test</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; object-fit: contain; image-rendering: pixelated; }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+<script type="module">
+// Bare engine harness: ?iwad=freedoom2.wad&file=limewar.wad&args=-warp,01
+import createShareDoom from '../dist/engine/sharedoom.js';
+import { Wad } from '../src/wad/wad.js';
+import { buildDoom1Overlay } from '../src/wad/overlay.js';
+
+const q = new URLSearchParams(location.search);
+const iwad = q.get('iwad') || 'doom1.wad';
+const files = q.getAll('file');
+const extra = (q.get('args') || '').split(',').filter(Boolean);
+const log = [];
+window.__engineLog = log;
+
+const fetchWad = async (name) => new Uint8Array(await (await fetch('../wads/' + name)).arrayBuffer());
+let [iwadData, ...fileData] = await Promise.all([iwad, ...files].map(fetchWad));
+// ?ov=1: the Doom 1 overlay on a Freedoom IWAD, as the shell builds it
+if (q.get('ov')) iwadData = buildDoom1Overlay(new Wad(iwadData), new Wad(await fetchWad('doom1.wad')));
+
+const mod = await createShareDoom({
+  canvas: document.getElementById('canvas'),
+  print: (t) => { log.push(t); console.log(t); },
+  printErr: (t) => { log.push('ERR ' + t); console.warn(t); },
+  onEngineExit: (code, msg) => { window.__engineExit = { code, msg }; log.push('ENGINE EXIT ' + code + ' ' + msg); },
+});
+mod.FS.writeFile('/' + iwad, iwadData);
+files.forEach((f, i) => mod.FS.writeFile('/' + f, fileData[i]));
+
+const args = ['-iwad', '/' + iwad];
+if (files.length) args.push('-file', ...files.map((f) => '/' + f));
+window.__engine = mod;
+window.__started = true;
+mod.callMain([...args, ...extra]);
+</script>
+</body>
+</html>

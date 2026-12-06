@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ShareDoom font sheet</title>
+<style>
+  body { background: #222; color: #ccc; font: 12px monospace; margin: 12px; }
+  canvas { image-rendering: pixelated; display: block; margin: 4px 0 14px; }
+  h3 { margin: 10px 0 0; font-weight: normal; }
+</style>
+</head>
+<body>
+<script type="module">
+// Shows every runtime font per IWAD at 3x, plus the ShareDoom logo.
+import { Wad, WadStack, decodeFon2, menuPictureFont, smallFont, renderText } from '../src/wad/wad.js';
+
+const SAMPLE = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789 !?.,:-\'';
+const MENU = 'New Game  Multiplayer  Options  Credits  Quit Game';
+const add = (label, canvas, scale = 3) => {
+  const h = document.createElement('h3'); h.textContent = label; document.body.append(h);
+  canvas.style.width = canvas.width * scale + 'px'; canvas.style.height = canvas.height * scale + 'px';
+  document.body.append(canvas);
+};
+for (const f of ['doom1', 'freedoom2', 'freedm']) {
+  const buf = await (await fetch(`../wads/${f}.wad`)).arrayBuffer();
+  const s = new WadStack([new Wad(buf, f)]);
+  const small = smallFont(s);
+  const big = s.lump('DBIGFONT') ? decodeFon2(s.lump('DBIGFONT')) : menuPictureFont(s);
+  add(`${f}: big`, renderText(big, SAMPLE, { fallback: small }));
+  add(`${f}: logo`, renderText(big, 'ShareDoom', { fallback: small }), 5);
+  add(`${f}: menu`, renderText(big, MENU, { fallback: small }));
+  add(`${f}: small`, renderText(small, SAMPLE));
+}
+window.__done = true;
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "name": "sharedoom-server",
+  "private": true,
+  "description": "ShareDoom's server: the online game's master server and rooms that relay the game between browsers (a Cloudflare Worker).",
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "node test/run.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}
