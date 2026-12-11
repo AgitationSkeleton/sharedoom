@@ -1,6 +1,6 @@
 {
   "name": "sharedoom-android",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "description": "ShareDoom as an Android app (Capacitor): the website's game, its files inside the app.",
   "license": "GPL-3.0-or-later",

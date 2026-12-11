@@ -91,6 +91,14 @@ def main():
         dist = abs(s1[25] - s0[25]) + abs(s1[26] - s0[26])
         check('stick moves the player', dist > 40, f'moved {dist} units')
 
+        # a thumb a hair off centre while moving: no turn (the ramp turn curve used to start at 15
+        # angle units a tic for the least touch, and the turn stick had no dead band)
+        if a.scheme == 0:
+            s0 = status()
+            drag(sx, sy, sx + 4, sy - 70, 1.0)
+            s1 = status()
+            check('moving with the thumb a hair off centre does not turn', s1[27] == s0[27], f'{s0[27]} -> {s1[27]}')
+
         # turn: scheme 0 turns on the same stick's x axis; 1 the right stick; 2 the rotor
         s0 = status()
         if a.scheme == 0:

@@ -14,6 +14,8 @@ const BOTTOM = VH - 44;                 // above the status bar
 const TURBO = 0x32;                     // iOS TURBOTHRESHOLD
 const DEADBAND = 0.05;                  // stickDeadBand
 const TILT_DEADBAND = 0.08;             // tiltDeadBand
+const TURN_DEADBAND = 0.02;             // the turn stick's own (iOS: none)
+const RAMP_SCALE = 0.01 * Math.pow(1.047, 100) / (Math.pow(1.047, 100) - 1);   // ramp top as iOS's
 const TILT_AVERAGES = 3;                // tiltAverages
 const GS_LEVEL = 0, GS_FINALE = 2;
 const PST_DEAD = 1;
@@ -284,14 +286,21 @@ export class TouchControls {
     const w = hud.w * 0.5 * hud.scale, h = hud.h * 0.5 * hud.scale;
     const xAxis = hud !== this.huds.forwardStick;
     let f = xAxis ? (t.x - cx) / w : (t.y - cy) / h;
-    const dead = hud === this.huds.turnStick ? 0 : DEADBAND;
+    // The turn stick: a small dead band of its own (none let a thumb a hair off centre turn the
+    // view for good, above all on the single stick, where it rides along with moving forward).
+    const turnHud = hud === this.huds.turnStick;
+    const single = turnHud && this.huds.forwardStick && hud.touch === this.huds.forwardStick.touch;
+    const dead = turnHud ? (single ? DEADBAND : TURN_DEADBAND) : DEADBAND;
     if (f > dead) f -= dead;
     else if (f < -dead) f += dead;
     else return 0;
     f /= 0.95 - dead;
     if (f > 1) { f = 1; hud.atLimit = true; } else if (f < -1) { f = -1; hud.atLimit = true; }
     if (hud === this.huds.turnStick && s.rampTurn) {
-      f = f > 0 ? 0.01 * Math.pow(1.047, f * 100) : -0.01 * Math.pow(1.047, -f * 100);
+      // iOS's curve, 0.01 * 1.047^(100f), starts at 0.01 rather than 0 (15 angle units a tic
+      // for the least touch, a slow endless turn); this one runs from 0 to the same top
+      const r = (Math.pow(1.047, Math.abs(f) * 100) - 1) * RAMP_SCALE;
+      f = f > 0 ? r : -r;
     }
     return f;
   }

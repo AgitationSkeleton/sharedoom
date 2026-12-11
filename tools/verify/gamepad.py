@@ -63,7 +63,10 @@ async () => {
   r.stillPaused = __shell.state;           // the held Start did not pick Resume
   __padSet(0, { buttons: { 0: true } }); await w(300); __padSet(0, {}); await w(300);
   r.resumed = __shell.state;
-  __padConnect(1);                         // a second pad drives player 1 too
+  __padConnect(2); __padSet(2, { axes: [1, 0, 0, 0] }); await w(100);   // a pad whose x axis never centres
+  p = pos(); await w(400); r.stuckAxis = dist(p, pos());                 // (Android lists such devices)
+  __padUnplug(2); await w(100);
+  __padConnect(1); await w(100);           // a second pad drives player 1 too (once seen at rest)
   p = pos(); await pad(1, { axes: [0, 1, 0, 0] }, 400); r.pad2 = dist(p, pos());
   __padSet(0, { axes: [0, -1, 0, 0] }); await w(200);
   __padUnplug(0); await w(2000);
@@ -187,6 +190,7 @@ def main():
     check('held Start does not resume', r['stillPaused'] == 'paused', r['stillPaused'])
     check('A on the pause menu resumes', r['resumed'] == 'game', r['resumed'])
     check('a second pad drives player 1', r['pad2'] > 40, r['pad2'])
+    check('an axis never seen at rest moves nothing', r['stuckAxis'] == 0, r['stuckAxis'])
     check('unplugged pad leaves the player standing', r['afterUnplug'] == 0, r['afterUnplug'])
     check('Nintendo pads detected from their ids', all(n['detect']), n['detect'])
     check('Xbox, PlayStation and other pads are not', not any(n['notDetect']), n['notDetect'])

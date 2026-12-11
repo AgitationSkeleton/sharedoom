@@ -31,6 +31,8 @@ function pairWeapon([a, b], ready, owned) {
   return -1;
 }
 
+const CENTRED = 0.15;        // an axis counts once seen within this of its centre (liveAxes)
+
 const pressed = (b) => !!b && (b.pressed || b.value > 0.5);
 
 // Hat switch (POV) positions of a pad without the standard mapping (Chrome on Windows: axis 9,
@@ -61,6 +63,7 @@ export class GamepadInput {
     this.running = false;
     this.last = new Map();     // local -> previous button states
     this.blocked = new Set();  // 'pad:button' held when play (re)started
+    this.centred = new Map();  // "index:id" -> stick axes seen at rest (liveAxes)
     this.sent = [];            // last values sent per local player
     this.autorun = [];         // splitscreen: each player's own always run (else settings.padAutorun)
     this.frame = this.frame.bind(this);
@@ -131,6 +134,24 @@ export class GamepadInput {
     });
   }
 
+  /**
+   * A pad's stick axes 0-3, each 0 until it has been seen at rest near the centre. Phones list
+   * built-in devices as pads (Android: sensors, keys) whose axes can sit at one end for good, and
+   * an axis that never centres is no stick: it moved the player on its own (strafing right).
+   */
+  liveAxes(p) {
+    const key = p.index + ':' + p.id;
+    let seen = this.centred.get(key);
+    if (!seen) this.centred.set(key, (seen = new Set()));
+    const out = [0, 0, 0, 0];
+    for (let i = 0; i < 4; i++) {
+      const v = p.axes[i] || 0;
+      if (!seen.has(i) && Math.abs(v) < CENTRED) seen.add(i);
+      if (seen.has(i)) out[i] = v;
+    }
+    return out;
+  }
+
   /** Read a player's pad(s) and send what changed. */
   update(local, pads) {
     const s = this.hooks.settings();
@@ -159,7 +180,7 @@ export class GamepadInput {
     // sticks: the strongest of the player's pads
     let lx = 0, ly = 0, rx = 0, ry = 0;
     for (const p of pads) {
-      const a = p.axes;
+      const a = this.liveAxes(p);
       if (Math.hypot(a[0] || 0, a[1] || 0) > Math.hypot(lx, ly)) { lx = a[0] || 0; ly = a[1] || 0; }
       if (Math.abs(a[2] || 0) > Math.abs(rx)) rx = a[2] || 0;
       if (Math.abs(a[3] || 0) > Math.abs(ry)) ry = a[3] || 0;

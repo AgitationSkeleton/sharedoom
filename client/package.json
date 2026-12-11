@@ -1,7 +1,7 @@
 {
   "name": "sharedoom",
   "productName": "ShareDoom",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "ShareDoom for desktop: Doom Shareware, Freedoom and FreeDM with no browser, updating itself from GitHub Releases.",
   "author": "Vio",
   "license": "GPL-3.0-or-later",
