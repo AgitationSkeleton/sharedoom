@@ -76,6 +76,7 @@ int     SD_CTFCarrying(int player);                 // the team of the flag carr
 boolean SD_CTFIsFlag(mobj_t *mo);
 int     SD_CTFFlagValue(int player, mobj_t *mo);   // bots: how much a flag is worth
 fixed_t SD_CTFFlagFloat(const mobj_t *mo, fixed_t frac); // R_ProjectSprite: drawn this far up
+boolean SD_CTFOwnMark(const mobj_t *mo, const player_t *viewer); // R_ProjectSprite: the viewer's own carried flag
 int     SD_CTFFlagThings(int t, int *athome);  // tests: things of flag t's type; one at its base?
 int     SD_CTFSave(byte *buf, int max);
 int     SD_CTFLoad(const byte *buf, int len);

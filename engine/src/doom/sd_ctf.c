@@ -165,6 +165,20 @@ fixed_t SD_CTFFlagFloat(const mobj_t *mo, fixed_t frac)
     return (mo->health == ROLE_MARK ? 0 : FLOATZ) + bob;
 }
 
+// r_things.c: is this the flag over the viewer's own head? Not drawn for the
+// carrier: it follows the game's position of the carrier, and a member's own
+// moves are drawn ahead of that (sd_online.c), so it could hang in front of
+// its eyes. Everyone else sees it.
+boolean SD_CTFOwnMark(const mobj_t *mo, const player_t *viewer)
+{
+    int t;
+
+    if (!SD_CTF())
+        return false;
+    t = FlagTeam((mobj_t *) mo);
+    return t >= 0 && mo->health == ROLE_MARK && viewer && sd_flags[t].carrier == viewer - players;
+}
+
 // after a snapshot: the flag mobjs by type and role
 static void Relink(void)
 {

@@ -705,6 +705,10 @@ static void SD_GbaTranslate (const mobj_t *thing, vissprite_t *vis)
 // Generates a vissprite for a thing
 //  if it might be visible.
 //
+#ifdef __EMSCRIPTEN__
+int sd_ownsprites; // [sharedoom] see R_ProjectSprite (sd_net.c reads it)
+#endif
+
 void R_ProjectSprite (mobj_t* thing)
 {
     fixed_t		tr_x;
@@ -742,6 +746,12 @@ void R_ProjectSprite (mobj_t* thing)
     fixed_t             interpangle;
     int                 sd_zoom = 1; // [sharedoom] CTF flags: drawn larger...
     fixed_t             sd_dz = 0;   // ... and floating
+
+#ifdef __EMSCRIPTEN__
+    // [sharedoom] the flag over the viewer's own head (CTF): see SD_CTFOwnMark
+    if (SD_CTFOwnMark(thing, viewplayer))
+        return;
+#endif
 
     // [AM] Interpolate between current and last position,
     //      if prudent.
@@ -788,6 +798,17 @@ void R_ProjectSprite (mobj_t* thing)
     // thing is behind view plane?
     if (tz < MINZ)
 	return;
+#ifdef __EMSCRIPTEN__
+    // [sharedoom] Never the view's own player: vanilla leaves it out only because it stands
+    // right at the camera (behind the view plane, above). Online, a member's own moves are drawn
+    // ahead of the game on its own clock (sd_online.c) while things are smoothed on the game's,
+    // so its body could stand a few units in front of its eyes (counted for the tests).
+    if (viewplayer && thing == viewplayer->mo)
+    {
+        sd_ownsprites++;
+        return;
+    }
+#endif
     
     xscale = FixedDiv(projection, tz);
 	

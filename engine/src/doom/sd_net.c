@@ -65,19 +65,22 @@ EMSCRIPTEN_KEEPALIVE int *sharedoom_net_status(void)
 }
 
 // What the last frame drew (tests and diagnostics: input delay): the view's x,
-// y, z (fixed point) and angle, and the frames drawn.
-static int view[5];
+// y, z (fixed point) and angle, the frames drawn, and the times the view's own
+// player stood in front of it (r_things.c: never drawn).
+static int view[6];
 EMSCRIPTEN_KEEPALIVE int *sharedoom_view(void)
 {
     extern fixed_t viewx, viewy, viewz;
     extern angle_t viewangle;
     extern int sd_framesdrawn;
+    extern int sd_ownsprites;
 
     view[0] = viewx;
     view[1] = viewy;
     view[2] = viewz;
     view[3] = (int) viewangle;
     view[4] = sd_framesdrawn;
+    view[5] = sd_ownsprites;
     return view;
 }
 

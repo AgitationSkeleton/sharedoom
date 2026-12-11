@@ -168,6 +168,10 @@ def main():
             print('host: member ticcmds waiting', hq)
             st = member.evaluate(ONL)
             print('member: tics in hand', st[8], ' playback target', st[15] / 100, ' desyncs', st[6], synclog[:8])
+            # frames where a page's own player stood in front of its view (drawn ahead of the game:
+            # r_things.c leaves it out; it used to show as a body moving inside you)
+            own = [pg.evaluate('(() => { const m = __shell.engine.mod, p = m._sharedoom_view() >> 2; return m.HEAP32[p + 5]; })()') for pg in (host, member)]
+            print('own body in front of the view, left out (host, member):', own)
             for what, lim in (('move', a.max_move), ('turn', a.max_turn)):
                 if lim is not None and not (0 <= res[('member', what)] <= lim):
                     failures += 1
