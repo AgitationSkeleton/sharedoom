@@ -157,7 +157,7 @@ export const DEFAULTS = Object.freeze({
   game: {},                  // GAME_OPTIONS values by variable
   // Touch controls, as in Doom Classic for iOS (defaults are its cvars)
   touchControls: 'auto',     // auto = on touch screens
-  touchScheme: 0,            // 0 single thumbpad, 1 dual thumbpad, 2 direction wheel
+  touchScheme: 1,            // 0 single thumbpad, 1 dual thumbpad, 2 direction wheel
   touchMoveSize: 128,        // stickMove 64..128
   touchTurnSize: 128,        // stickTurn 64..128
   touchOpacity: 10,          // the controls' opacity in tenths (1..10)

@@ -25,7 +25,7 @@ def v(x, y):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--shots')
-    ap.add_argument('--scheme', type=int, default=0)
+    ap.add_argument('--scheme', type=int, default=1)
     a = ap.parse_args()
     srv = http.server.ThreadingHTTPServer(('127.0.0.1', PORT), functools.partial(Quiet, directory=ROOT))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
