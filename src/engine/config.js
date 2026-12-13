@@ -72,6 +72,7 @@ export function engineVars(s, { width = 800, height = 600 } = {}) {
     crispy_uncapped: s.uncapped ? 1 : 0,
     crispy_vsync: 1, crispy_fpslimit: 0, crispy_smoothscaling: 0,
     crispy_crosshair: s.crosshair ? 1 : 0,
+    sharedoom_damage_flash: s.damageFlash,           // 0..10 (tenths of the red; a local view setting, never on the wire)
     screenblocks: s.screenSize, detaillevel: 0, usegamma: 0,
     // sound: digital effects; music from the chosen synth (OPL3 emulation by default)
     sfx_volume: s.sfxVolume, music_volume: s.musicVolume,

@@ -8,6 +8,12 @@
 // the weapon picker on the status bar's middle, automap drag and pinch, and
 // the death / intermission taps. The drawings are our own simple shapes: the
 // iOS button pictures are not part of the GPL code.
+//
+// Scheme 3, "Modern", is ours and not in iOS: for players used to today's
+// mobile shooters. A move stick that appears where the left thumb lands (and
+// follows it past its edge), swipe-to-look on the right half (the finger's
+// motion turns the view directly: no stick, no ramp), a fire button that looks
+// as it is dragged, and a use button (Doom has no jumping). See modern().
 
 const VW = 480, VH = 320;
 const BOTTOM = VH - 44;                 // above the status bar
@@ -17,6 +23,7 @@ const TILT_DEADBAND = 0.08;             // tiltDeadBand
 const TURN_DEADBAND = 0.02;             // the turn stick's own (iOS: none)
 const RAMP_SCALE = 0.01 * Math.pow(1.047, 100) / (Math.pow(1.047, 100) - 1);   // ramp top as iOS's
 const TILT_AVERAGES = 3;                // tiltAverages
+const MODERN_DEADBAND = 0.08;           // the floating stick's, of its radius
 const GS_LEVEL = 0, GS_FINALE = 2;
 const PST_DEAD = 1;
 
@@ -37,6 +44,12 @@ export function schemeLayout(scheme, wide) {
     Object.assign(L, {
       forwardStick: [H, BOTTOM - H, S], sideStick: [H, BOTTOM - H, S],
       turnStick: [VW - H, BOTTOM - H, S], fire: [VW - 40, 40, 80],
+      menu: [48 + 24, 24, 48], map: [24, 24, 48],
+    });
+  } else if (scheme === 3) {   // Modern (ours, not in iOS): floating move stick, swipe look
+    Object.assign(L, {
+      moveStick: [88, BOTTOM - 80, S],   // where the floating stick rests when no thumb is down
+      fire: [VW - 72, BOTTOM - 84, 88], use: [VW - 160, BOTTOM - 36, 48],
       menu: [48 + 24, 24, 48], map: [24, 24, 48],
     });
   } else if (scheme === 2) {   // rotor
@@ -175,6 +188,7 @@ export class TouchControls {
       x: vx * xr - dw / 2, y: vy * yr - dw / 2, w: dw, h: dw,
       touch: old?.touch || null, downX: 0, downY: 0, scale: 1, drawState: old?.drawState || 0,
       touchState: null, atLimit: false,
+      originX: old?.originX ?? 0, originY: old?.originY ?? 0,
     };
   }
 
@@ -361,7 +375,9 @@ export class TouchControls {
     }
   }
 
-  update() {
+  update() { this.updateControls(); }
+
+  updateControls() {
     const eng = this.hooks.engine();
     if (!eng?.running || document.body.dataset.state !== 'game') {
       // paused or between games: let go of everything (net games keep running)
@@ -428,6 +444,8 @@ export class TouchControls {
       }
     }
 
+    if (H.moveStick) { this.modern(eng, s); return; }
+
     // gameplay controls
     this.updateHud(H.forwardStick);
     this.updateHud(H.sideStick);
@@ -482,6 +500,168 @@ export class TouchControls {
     if (this.button(H.menu)) this.hooks.onMenu();
     if (this.button(H.map)) eng.automap(true);
     if (this.button(H.scores)) this.hooks.onScoreboard?.();
+  }
+
+  // ---- the Modern layout (scheme 3: ours, not in iOS) ------------------------
+
+  /**
+   * A button held by a touch that went down on it, until that touch lifts. The touch stays the
+   * button's even if it slides off (so fire keeps firing while the finger looks around).
+   * Returns the touch, or null; hud.fresh is true in the frame it went down.
+   */
+  holdButton(hud) {
+    if (!hud) return null;
+    hud.fresh = false;
+    if (hud.touch && !hud.touch.down) hud.touch = null;
+    if (!hud.touch) {
+      const t = this.touchIn(hud.x, hud.y, hud.w, hud.h);
+      if (t && t.stateCount === 1) {
+        hud.touch = t; t.owner = hud; hud.fresh = true;
+        t.lx = t.x; t.ly = t.y;
+      }
+    }
+    hud.pressed = !!hud.touch;
+    return hud.touch;
+  }
+
+  /** A free touch that went down in one half of the screen (left: the move stick; right: look). */
+  touchFrom(left) {
+    for (const t of this.touches.values()) {
+      if (t.owner || !t.down) continue;
+      if ((t.startX < this.w / 2) === left) return t;
+    }
+    return null;
+  }
+
+  /** Swipe look: how far a touch moved since last frame, as turn and look, sensitivity-scaled. */
+  swipe(t, s) {
+    const dx = t.x - (t.lx ?? t.x), dy = t.y - (t.ly ?? t.y);
+    t.lx = t.x; t.ly = t.y;
+    const k = (s.touchLook ?? 5) / 5;
+    // a swipe across the whole width turns a full circle at speed 5; one down the whole height
+    // looks through most of the pitch range (lookdir -880..720)
+    this.turnCarry = (this.turnCarry || 0) - (dx * 65536 * k) / this.w;
+    this.lookCarry = (this.lookCarry || 0) + ((s.invertY ? dy : -dy) * 1200 * k) / this.h;
+  }
+
+  modern(eng, s) {
+    const H = this.huds;
+    this.updateHud(H.weaponSelect);
+    const ws = H.weaponSelect.touch;
+    if (ws && ws.down && ws.stateCount === 1) this.weaponSelect = true;
+
+    // buttons first: a touch that lands on one is that button's
+    const fireT = this.holdButton(H.fire);
+    this.holdButton(H.use);
+    if (H.use.fresh) eng.touchPress(1, 0);
+    // (menu and map sit in the left half: they claim their touches before the move stick can)
+    const menu = this.button(H.menu), map = this.button(H.map), scores = this.button(H.scores);
+
+    // the floating move stick: centred where the left thumb lands, dragged along past its edge
+    const mv = H.moveStick;
+    if (mv.touch && !mv.touch.down) mv.touch = null;
+    if (!mv.touch) {
+      const t = this.touchFrom(true);
+      if (t) {
+        mv.touch = t; t.owner = mv;
+        const r = this.moveRadius(s);
+        mv.originX = Math.min(Math.max(t.x, r), this.w - r);
+        mv.originY = Math.min(Math.max(t.y, r), this.h - r);
+      }
+    }
+    let forward = 0, side = 0;
+    mv.atLimit = false;
+    if (mv.touch) {
+      const r = this.moveRadius(s);
+      let dx = mv.touch.x - mv.originX, dy = mv.touch.y - mv.originY;
+      const len = Math.hypot(dx, dy);
+      if (len > r) {
+        // follow the thumb: the centre slides so the thumb stays on the rim
+        mv.originX += (dx * (len - r)) / len; mv.originY += (dy * (len - r)) / len;
+        dx = (dx * r) / len; dy = (dy * r) / len;
+        mv.atLimit = true;
+      }
+      const f = len / r;
+      if (f > MODERN_DEADBAND) {
+        const mag = Math.min(1, (f - MODERN_DEADBAND) / (1 - MODERN_DEADBAND));
+        // the square of the stick: full deflection on a diagonal runs and strafes at full speed
+        // (Doom's own straferunning), as a keyboard does
+        const ux = dx / Math.hypot(dx, dy), uy = dy / Math.hypot(dx, dy);
+        const sq = mag / Math.max(Math.abs(ux), Math.abs(uy));
+        forward = -TURBO * Math.max(-1, Math.min(1, uy * sq));
+        side = TURBO * Math.max(-1, Math.min(1, ux * sq));
+      }
+    }
+
+    // swipe look: one free touch on the right half, and the fire button's own touch
+    const lk = (this.lookHud ??= { name: 'look', touch: null });
+    if (lk.touch && !lk.touch.down) lk.touch = null;
+    if (!lk.touch) {
+      const t = this.touchFrom(false);
+      if (t) { lk.touch = t; t.owner = lk; t.lx = t.x; t.ly = t.y; }
+    }
+    if (lk.touch) this.swipe(lk.touch, s);
+    if (fireT) this.swipe(fireT, s);
+    const turn = Math.trunc(this.turnCarry || 0), look = Math.trunc(this.lookCarry || 0);
+    this.turnCarry -= turn; this.lookCarry -= look;
+    if (turn) eng.touchAddTurn(turn);
+    if (look) {
+      if (s.mouseLook) eng.touchAddLook(look);
+      else this.lookCarry = 0;
+    }
+
+    // tilt, as in the other layouts
+    const tiltMove = s.tiltMove ? 100 + s.tiltMove * 20 : 0;
+    const tiltTurn = s.tiltTurn ? 1500 + s.tiltTurn * 200 : 0;
+    side += tiltMove * TouchControls.deadBand(this.tilt, TILT_DEADBAND);
+    const tturn = -tiltTurn * TouchControls.deadBand(this.tilt, TILT_DEADBAND);
+    forward = Math.max(-TURBO, Math.min(TURBO, Math.round(forward)));
+    side = Math.max(-TURBO, Math.min(TURBO, Math.round(side)));
+    eng.touchAxes(forward, side, Math.round(tturn), fireT ? 1 : 0);
+
+    if (s.drawControls) this.drawFloatStick(mv, s);
+    this.drawButton(H.fire, 'fire', !!fireT);
+    this.drawButton(H.use, 'use');
+    this.drawButton(H.menu, 'menu');
+    this.drawButton(H.map, 'map');
+    this.drawButton(H.scores, 'scores');
+    if (menu) this.hooks.onMenu();
+    if (map) eng.automap(true);
+    if (scores) this.hooks.onScoreboard?.();
+  }
+
+  /** The floating stick's radius in page pixels (Move stick size). */
+  moveRadius(s) { return ((s.touchMoveSize ?? 128) / 2) * this.vm(); }
+
+  /** The floating stick: a faint ring where it rests, or a ring and knob under the thumb. */
+  drawFloatStick(hud, s) {
+    if (!hud) return;
+    const g = this.ctx;
+    const r = this.moveRadius(s);
+    const held = !!hud.touch?.down && !this.editing;
+    const cx = held ? hud.originX : hud.x + hud.w / 2, cy = held ? hud.originY : hud.y + hud.h / 2;
+    const col = this.tint(hud);
+    g.save();
+    if (!held) g.globalAlpha = 0.6;
+    g.strokeStyle = col; g.fillStyle = col; g.lineWidth = Math.max(2, r * 0.06);
+    g.beginPath(); g.arc(cx, cy, r * 0.96, 0, Math.PI * 2); g.stroke();
+    // four small ticks on the rim
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      g.beginPath();
+      g.moveTo(cx + Math.cos(a) * r * 0.74, cy + Math.sin(a) * r * 0.74);
+      g.lineTo(cx + Math.cos(a) * r * 0.86, cy + Math.sin(a) * r * 0.86);
+      g.stroke();
+    }
+    let kx = cx, ky = cy;
+    if (held) {
+      const dx = hud.touch.x - cx, dy = hud.touch.y - cy, len = Math.hypot(dx, dy);
+      const k = len > r ? r / len : 1;
+      kx = cx + dx * k; ky = cy + dy * k;
+    }
+    g.globalAlpha *= held ? 0.8 : 0.5;
+    g.beginPath(); g.arc(kx, ky, r * 0.36, 0, Math.PI * 2); g.fill();
+    g.restore();
   }
 
   automapControls(eng) {
@@ -637,6 +817,12 @@ export class TouchControls {
       g.moveTo(cx - r * 0.45, cy - r * 0.35); g.lineTo(cx - r * 0.15, cy - r * 0.45); g.lineTo(cx + r * 0.15, cy - r * 0.35);
       g.lineTo(cx + r * 0.45, cy - r * 0.45); g.lineTo(cx + r * 0.45, cy + r * 0.35); g.lineTo(cx + r * 0.15, cy + r * 0.45);
       g.lineTo(cx - r * 0.15, cy + r * 0.35); g.lineTo(cx - r * 0.45, cy + r * 0.45); g.closePath(); g.stroke();
+    } else if (icon === 'use') {
+      // an open door: the frame, and the door swung out on its hinge
+      g.strokeRect(cx - r * 0.3, cy - r * 0.45, r * 0.6, r * 0.9);
+      g.beginPath();
+      g.moveTo(cx - r * 0.3, cy - r * 0.45); g.lineTo(cx + r * 0.08, cy - r * 0.32);
+      g.lineTo(cx + r * 0.08, cy + r * 0.58); g.lineTo(cx - r * 0.3, cy + r * 0.45); g.closePath(); g.fill();
     } else if (icon === 'respawn') {
       g.beginPath(); g.arc(cx, cy, r * 0.5, Math.PI * 0.25, Math.PI * 1.85); g.stroke();
       const a = Math.PI * 0.25, ax = cx + Math.cos(a) * r * 0.5, ay = cy + Math.sin(a) * r * 0.5;
@@ -741,7 +927,9 @@ export class TouchControls {
     this.drawStick(H.forwardStick, single ? 'single' : 'move');
     if (H.turnStick && !single) this.drawStick(H.turnStick, 'turn');
     if (H.turnRotor) this.drawRotor(H.turnRotor);
+    this.drawFloatStick(H.moveStick, this.hooks.settings());
     this.drawButton(H.fire, 'fire');
+    this.drawButton(H.use, 'use');
     this.drawButton(H.menu, 'menu');
     this.drawButton(H.map, 'map');
     this.drawButton(H.scores, 'scores');

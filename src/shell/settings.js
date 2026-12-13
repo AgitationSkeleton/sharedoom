@@ -153,17 +153,19 @@ export const DEFAULTS = Object.freeze({
   invertY: false,
   autorun: false,           // Shift runs; with always-run on, Shift walks
   crosshair: false,
+  damageFlash: 10,           // the red screen when hurt: 0 none .. 10 full (Zandronum's Bloodied screen brightness)
   screenSize: 10,            // Doom's screenblocks: 3..9 smaller view, 10 status bar, 11 full screen
   game: {},                  // GAME_OPTIONS values by variable
   // Touch controls, as in Doom Classic for iOS (defaults are its cvars)
   touchControls: 'auto',     // auto = on touch screens
-  touchScheme: 1,            // 0 single thumbpad, 1 dual thumbpad, 2 direction wheel
+  touchScheme: 1,            // 0 single thumbpad, 1 dual thumbpad, 2 direction wheel, 3 modern (ours)
   touchMoveSize: 128,        // stickMove 64..128
   touchTurnSize: 128,        // stickTurn 64..128
   touchOpacity: 10,          // the controls' opacity in tenths (1..10)
   touchScoreboard: false,    // a scoreboard button beside the map button
   tiltMove: 0,               // 0 off, 1..10 -> iOS 120..300
   tiltTurn: 0,               // 0 off, 1..10 -> iOS 1700..3500
+  touchLook: 5,              // the Modern layout's swipe look speed, 1..10
   centerSticks: true,
   rampTurn: true,
   autoUse: true,
@@ -306,17 +308,20 @@ export function validate(raw) {
     invertY: bool(r.invertY, d.invertY),
     autorun: bool(r.autorun, d.autorun),
     crosshair: bool(r.crosshair, d.crosshair),
+    // (1.0.6 made it a slider: an older on/off setting becomes full or none)
+    damageFlash: r.damageFlash === true ? 10 : r.damageFlash === false ? 0 : clampInt(r.damageFlash, 0, 10, d.damageFlash),
     screenSize: clampInt(r.screenSize, 3, 11, d.screenSize),
     game,
     touchControls: oneOf(r.touchControls, ['auto', 'on', 'off'], d.touchControls),
-    touchScheme: clampInt(r.touchScheme, 0, 2, d.touchScheme),
+    touchScheme: clampInt(r.touchScheme, 0, 3, d.touchScheme),
     touchMoveSize: clampInt(r.touchMoveSize, 64, 128, d.touchMoveSize),
     touchTurnSize: clampInt(r.touchTurnSize, 64, 128, d.touchTurnSize),
     touchOpacity: clampInt(r.touchOpacity, 1, 10, d.touchOpacity),
     touchScoreboard: r.touchScoreboard === true,
-    // tilt move and tilt turn exclude each other, as on iOS
+    // (iOS let only one of these be on; here they are independent, so changing one never resets the other)
     tiltMove: clampInt(r.tiltMove, 0, 10, 0),
-    tiltTurn: clampInt(r.tiltMove, 0, 10, 0) ? 0 : clampInt(r.tiltTurn, 0, 10, 0),
+    tiltTurn: clampInt(r.tiltTurn, 0, 10, 0),
+    touchLook: clampInt(r.touchLook, 1, 10, d.touchLook),
     centerSticks: bool(r.centerSticks, d.centerSticks),
     rampTurn: bool(r.rampTurn, d.rampTurn),
     autoUse: bool(r.autoUse, d.autoUse),
@@ -342,9 +347,10 @@ export function validate(raw) {
   };
 }
 
-const LAYOUT_SPOTS = ['forwardStick', 'sideStick', 'turnStick', 'turnRotor', 'fire', 'menu', 'map', 'scores', 'weaponSelect'];
+const LAYOUT_SPOTS = ['forwardStick', 'sideStick', 'turnStick', 'turnRotor', 'fire', 'menu', 'map', 'scores', 'weaponSelect',
+  'moveStick', 'use'];
 function cleanLayout(l) {
-  if (!l || typeof l !== 'object' || ![0, 1, 2].includes(l.scheme) || typeof l.spots !== 'object') return null;
+  if (!l || typeof l !== 'object' || ![0, 1, 2, 3].includes(l.scheme) || typeof l.spots !== 'object') return null;
   const spots = {};
   for (const k of LAYOUT_SPOTS) {
     const p = l.spots[k];

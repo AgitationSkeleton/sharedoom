@@ -4,5 +4,6 @@
 
 extern int sd_fix_ouchface;   // show the ouch face on big damage (Doom's test was inverted)
 extern int sd_fix_medikit;    // "medikit that you REALLY need" below 50% before healing
+extern int sd_damage_flash;   // the red palette when hurt, in tenths 0..10 (berserk, pickups and radsuit stay)
 
 #endif

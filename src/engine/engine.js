@@ -245,7 +245,9 @@ export class Engine {
   touchActive(on) { if (this.running) this.mod._sharedoom_touch_active(on ? 1 : 0); }
   touchAxes(forward, side, turn, fire) { if (this.running) this.mod._sharedoom_touch_axes(forward, side, turn, fire); }
   touchAddTurn(turn) { if (this.running) this.mod._sharedoom_touch_add_turn(turn); }
-  /** 1 use, 2 weapon (arg), 3 attack, 4 next weapon, 5 auto-use (arg) */
+  /** One-shot lookdir (the Modern layout's swipe look; needs mouse look). */
+  touchAddLook(look) { if (this.running) this.mod._sharedoom_touch_add_look?.(look); }
+  /** 1 use, 2 weapon (arg), 3 attack, 4 next weapon, 5 auto-use (arg), 6 jump held (arg) */
   touchPress(what, arg = 0) { if (this.running) this.mod._sharedoom_touch_press(what, arg); }
   automap(on) { if (this.running) this.mod._sharedoom_automap(on ? 1 : 0); }
   automapTouch(dx, dy, zoom) { if (this.running) this.mod._sharedoom_automap_touch(dx, dy, zoom); }

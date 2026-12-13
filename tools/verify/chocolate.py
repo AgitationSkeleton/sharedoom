@@ -239,9 +239,13 @@ def main():
     ap.add_argument('--setups', help='matrix setups only: sd-ctrl,native-ctrl,native-host')
     a = ap.parse_args()
     crispy = os.path.join(BIN, 'crispy', 'crispy-server.exe')
+    crispy_cmd = [crispy]
+    if not os.path.exists(crispy):   # (Crispy 7's Windows builds have no crispy-server.exe: the game's -dedicated)
+        crispy = os.path.join(BIN, 'crispy', 'crispy-doom.exe')
+        crispy_cmd = [crispy, '-dedicated']
     choco = os.path.join(BIN, 'choco', 'chocolate-doom.exe')
     if not (BIN and os.path.exists(crispy) and os.path.exists(choco)):
-        print('SKIP: set CHOCO_BIN to a folder with crispy/crispy-server.exe and choco/chocolate-doom.exe')
+        print('SKIP: set CHOCO_BIN to a folder with crispy/crispy-server.exe (or crispy-doom.exe) and choco/chocolate-doom.exe')
         return 2
     work = os.path.join(ROOT, 'work')
     os.makedirs(work, exist_ok=True)
@@ -262,7 +266,7 @@ def main():
                 super().end_headers()
         iwad_srv = http.server.ThreadingHTTPServer(('127.0.0.1', choco_native.IWAD_PORT), functools.partial(Cors, directory=IWADS))
         threading.Thread(target=iwad_srv.serve_forever, daemon=True).start()
-    start([crispy, '-privateserver', '-servername', 'Test Crispy', '-port', str(CRISPY_PORT)],
+    start(crispy_cmd + ['-privateserver', '-servername', 'Test Crispy', '-port', str(CRISPY_PORT)],
           os.path.dirname(crispy), os.path.join(work, 'choco-crispy.log'))
     start([choco, '-server', '-dedicated', '-privateserver', '-servername', 'Test Chocolate', '-port', str(CHOCO_PORT)],
           os.path.dirname(choco), os.path.join(work, 'choco-chocolate.log'))
@@ -360,6 +364,12 @@ def main():
             sa, sb = A.evaluate(STARTED), B.evaluate(STARTED)
             check('crispy-server accepted the start: both engines in game', sa['ok'] and sb['ok'] and sa['players'] == 2 and sb['players'] == 2
                   and sa['deathmatch'] == 1, (sa, sb))
+            # Options > Video > Damage flash in a Chocolate server's game: a local view setting
+            # (never on the wire), so it applies at once and the game stays in step (checked below)
+            fv = A.evaluate("""async () => { const s = await import('/src/shell/settings.js'); s.update({ damageFlash: 3 });
+              await new Promise((r) => setTimeout(r, 300)); const v = __shell.engine.getVar('sharedoom_damage_flash');
+              s.update({ damageFlash: 10 }); return v; }""")
+            check('Damage flash applies in a Chocolate game', fv == 3, fv)
             before = B.evaluate(STATUS)
             B.evaluate(MOVE, 700)
             t0 = time.time()

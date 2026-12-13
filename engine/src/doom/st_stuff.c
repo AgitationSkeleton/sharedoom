@@ -1658,6 +1658,8 @@ void ST_Ticker (void)
 
 static int st_palette = 0;
 
+int SD_ST_Palette(void) { return st_palette; } // [sharedoom] the shell's status (tests)
+
 static void ST_doPaletteStuff(void)
 {
 
@@ -1668,7 +1670,7 @@ static void ST_doPaletteStuff(void)
     int		cnt;
     int		bzc;
 
-    cnt = plyr->damagecount;
+    cnt = plyr->damagecount * BETWEEN(0, 10, sd_damage_flash) / 10; // [sharedoom] Options > Video > Damage flash (tenths)
 
     if (plyr->powers[pw_strength])
     {

@@ -281,6 +281,27 @@ async () => {
   await t.w(1000);
   const d1 = eng.unStatus();
   r.drawn = d1[11] - d0[11]; r.names = d1[12] - d0[12];
+  // names stay in the 3D view: never over the status bar (screen size 10) or the full-screen HUD (11)
+  {
+    const st = await import('/src/shell/settings.js'), was = st.settings.screenSize;
+    r.nameClip = [];
+    for (const size of [10, 11]) {
+      st.update({ screenSize: size });
+      await t.w(300);
+      let low = 0, view = 0;
+      for (let d = 20; d <= 160; d += 4) {
+        eng.ghostsClear();
+        eng.ghostAdd(s[25] + Math.cos(a) * d, s[26] + Math.sin(a) * d, 'VIO - 4:32');
+        await t.w(80);
+        const u = eng.unStatus();
+        low = Math.max(low, u[13]); view = u[14];
+      }
+      r.nameClip.push([size, low, view]);
+    }
+    st.update({ screenSize: was });
+    eng.ghostsClear();
+    eng.ghostAdd(s[25] + Math.cos(a) * 96, s[26] + Math.sin(a) * 96, 'VIO - 4:32');
+  }
   // death: reported, then back to MAP01
   await t.w(2500);
   r.killed = eng.mod._sharedoom_test_kill_player();
@@ -434,6 +455,7 @@ def main():
         check('UN: the engine refuses a save', r['saveRefused'])
         check('UN: the map\'s ghosts are fetched at level start', r['fetched'] == ['?iwad=freedoom2&map=MAP03'] and r['un'][10] == 1, (r['fetched'], r['un'][10]))
         check('UN: a ghost in view is drawn, with its name', r['drawn'] > 0 and r['names'] > 0, (r['drawn'], r['names']))
+        check('UN: names stay above the status bar and the HUD', all(0 < b <= 168 for _, b, _v in r['nameClip']), r['nameClip'])
         post = r['post'] or {}
         check('UN: death goes to the master server', r['killed'] == 1 and post.get('iwad') == 'freedoom2' and post.get('map') == 'MAP03'
               and abs(post.get('x', 1e9) - r['deadPos'][0]) < 64 and isinstance(post.get('secs'), int) and post.get('token') == '1.2.3' and 'rando' not in post, post)

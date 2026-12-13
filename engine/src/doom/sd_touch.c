@@ -16,10 +16,12 @@
 #include "d_event.h"
 #include "p_local.h"
 #include "am_map.h"
+#include "crispy.h"
 #include "sd_touch.h"
 #include "sd_local.h"
 
 void AM_Start(void);   // am_map.c (not in its header)
+int SD_ST_Palette(void); // st_stuff.c
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -43,7 +45,8 @@ static struct
     int weapon;          // latched weapon number, -1 none
     int cycle;           // latched "next weapon"
     int autouse;         // auto-use setting
-} touch = { 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 1 };
+    int look_accum;      // one-shot lookdir (swipe look), cleared every tic
+} touch = { 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 1, 0 };
 
 SD_EXPORT void sharedoom_touch_active(int on) { touch.active = on; }
 
@@ -56,6 +59,9 @@ SD_EXPORT void sharedoom_touch_axes(int forward, int side, int turn, int fire)
 }
 
 SD_EXPORT void sharedoom_touch_add_turn(int turn) { touch.turn_accum += turn; }
+
+// [sharedoom] the Modern layout's swipe look: lookdir units (with mouse look on)
+SD_EXPORT void sharedoom_touch_add_look(int look) { touch.look_accum += look; }
 
 // what: 1 use, 2 weapon (arg = weapontype_t), 3 attack, 4 next weapon,
 //       5 auto-use setting (arg = on)
@@ -143,7 +149,7 @@ void SD_ApplyTouch(ticcmd_t *cmd)
         }
         touch.attack = touch.use = 0;
         touch.weapon = -1;
-        touch.turn_accum = 0;
+        touch.turn_accum = touch.look_accum = 0;
         return;
     }
     touch.attack = 0;
@@ -152,7 +158,7 @@ void SD_ApplyTouch(ticcmd_t *cmd)
     if (automapactive)
     {
         touch.use = 0;
-        touch.turn_accum = 0;
+        touch.turn_accum = touch.look_accum = 0;
         return;
     }
 
@@ -164,7 +170,7 @@ void SD_ApplyTouch(ticcmd_t *cmd)
             cmd->buttons |= BT_USE;
         }
         touch.use = 0;
-        touch.turn_accum = 0;
+        touch.turn_accum = touch.look_accum = 0;
         return;
     }
 
@@ -172,6 +178,11 @@ void SD_ApplyTouch(ticcmd_t *cmd)
     cmd->sidemove = Clamp(cmd->sidemove + touch.side, TOUCH_MAXMOVE);
     cmd->angleturn += touch.turn + touch.turn_accum;
     touch.turn_accum = 0;
+    if (player->playerstate == PST_LIVE && crispy->mouselook)
+    {
+        cmd->lookdir += touch.look_accum;
+    }
+    touch.look_accum = 0;
 
     if (touch.fire)
     {
@@ -248,6 +259,7 @@ SD_EXPORT int *sharedoom_status(void)
     status[28] = p->health;
     status[29] = gametic;
     status[30] = gameskill;     // [sharedoom] the shell's save metadata
+    status[31] = SD_ST_Palette(); // the screen palette (0 normal, 1-8 red, 9-12 pickup, 13 radsuit)
     return status;
 }
 

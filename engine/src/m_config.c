@@ -2669,6 +2669,7 @@ static default_t extra_defaults_list[] =
 
     CONFIG_VARIABLE_INT(sharedoom_fix_ouchface), // [sharedoom]
     CONFIG_VARIABLE_INT(sharedoom_fix_medikit), // [sharedoom]
+    CONFIG_VARIABLE_INT(sharedoom_damage_flash), // [sharedoom]
     CONFIG_VARIABLE_INT(crispy_widescreen),
 };
 

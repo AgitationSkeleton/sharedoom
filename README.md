@@ -124,6 +124,9 @@ Settings can be saved to a file or the clipboard and loaded back: Options > Impo
   Once installed it plays offline.
 - **Windows, macOS, Linux:** the desktop app from the [releases page](../../releases/latest).
   The Windows installer and the AppImage update themselves.
+  On Linux the app runs natively on Wayland (needed for mouse look); if the mouse still
+  escapes the window, run it in gamescope: `gamescope -f --force-grab-cursor -- ./ShareDoom-*.AppImage`.
+  `--ozone-platform=x11` forces XWayland.
 - **Android:** the APK from the releases page. The app tells you when a new version is out.
 
 <p>
@@ -140,7 +143,9 @@ All bindings can be changed in Options > Controls.
   automap, F1 for the scoreboard, Esc to pause. Mouse look is optional.
 - **Touch:** the three schemes from Doom Classic for iOS (single thumbpad, dual thumbpad,
   direction wheel), with its stick behavior, auto-use and weapon picker. The layout can be
-  edited, and tilt can move or turn.
+  edited, and tilt can move or turn. A fourth, Modern (our own), plays like today's mobile
+  shooters: a move stick where the left thumb lands, swipe to look on the right, fire that
+  looks while dragged, and a use button.
 - **Gamepad:** the PsyDoomX layout. Sticks move and turn, RT fires, A, X or R3 use, LT is use
   and run, L3 toggles always run, LB/RB and Y/B cycle weapons, the D-pad picks weapon pairs,
   Back opens the automap, Start pauses. Nintendo-style pads follow their button labels

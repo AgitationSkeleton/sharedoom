@@ -34,7 +34,9 @@ export class DesktopInput {
       if (was !== this.locked) hooks.onLockChange(this.locked, this.intentional);
       this.intentional = false;
     });
-    document.addEventListener('pointerlockerror', () => hooks.onLockChange(false, false, true));
+    // (Linux Chromium refuses unadjustedMovement and lock() retries without it: a refusal that
+    // arrives once that lock is held changes nothing)
+    document.addEventListener('pointerlockerror', () => { if (!this.locked) hooks.onLockChange(false, false, true); });
     document.addEventListener('mousemove', (e) => {
       if (this.locked && hooks.playing()) hooks.engine()?.mouseMove(e.movementX | 0, e.movementY | 0);
     });

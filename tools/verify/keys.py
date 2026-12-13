@@ -42,6 +42,22 @@ async () => {
   await hold(['Digit1'], 150); await w(1800); r.key1 = st()[6];
   await hold(['Digit2'], 150); await w(1800); r.key2 = st()[6];
   let ammo = st()[16]; await hold(['ControlLeft'], 500); await w(300); r.fired = ammo - st()[16];
+  // Options > Video > Damage flash (a 0..10 slider, as Zandronum's Bloodied screen brightness):
+  // full red at 10, less at 5, none at 0
+  {
+    const s = await import('/src/shell/settings.js');
+    const hurt = async (n) => { e.mod._sharedoom_test_damage(0, 0, n); let pal = 0;
+      for (let i = 0; i < 10 && !pal; i++) { await w(30); pal = st()[31]; } return pal; };
+    r.flashOn = await hurt(24);
+    await w(1500);
+    s.update({ damageFlash: 5 }); await w(200);
+    r.flashHalf = await hurt(24);
+    await w(1500);
+    s.update({ damageFlash: 0 }); await w(200);
+    r.flashVar = e.getVar('sharedoom_damage_flash');
+    r.flashOff = await hurt(12);
+    s.update({ damageFlash: 10 }); await w(1500);
+  }
   r.keymapUse = [__shell.keymap.get('KeyE'), __shell.keymap.get('Space')];
   r.menuNeverOpened = st()[2] === 0;
   kd('Escape'); await w(100); ku('Escape'); await w(300);
@@ -79,6 +95,9 @@ def main():
     check('1 selects the fist', r['key1'] == 0, r['key1'])
     check('2 selects the pistol', r['key2'] == 1, r['key2'])
     check('Ctrl fires', r['fired'] > 0, r['fired'])
+    check('damage flashes the screen red', 1 <= r['flashOn'] <= 8, r['flashOn'])
+    check('Damage flash at half: less red', 1 <= r['flashHalf'] < r['flashOn'], (r['flashHalf'], r['flashOn']))
+    check('Damage flash at 0: no red screen', r['flashVar'] == 0 and r['flashOff'] == 0, (r['flashVar'], r['flashOff']))
     check('E and Space are Use', r['keymapUse'] == [32, 32], r['keymapUse'])
     check("engine's own menu never opens", r['menuNeverOpened'])
     check('Esc pauses', r['paused'] == 'paused', r['paused'])

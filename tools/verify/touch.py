@@ -6,6 +6,9 @@ inside the browser through CDP, never on real hardware).
 Checks, on Doom Shareware E1M1: the stick moves the player forward, the
 turn input turns, fire spends ammo, tap-to-use, the weapon picker opens,
 the map button opens the automap and a drag pans it, the menu button pauses.
+Every slider on the Touch Controls screen sets only its own value.
+--scheme 3 (Modern): the floating stick, swipe look (and none while the finger
+rests), fire that looks while dragged, a use button (no jump), swipe pitch.
 """
 import argparse, functools, http.server, json, os, sys, threading, time
 from playwright.sync_api import sync_playwright
@@ -73,6 +76,30 @@ def main():
 
         page.goto(f'http://127.0.0.1:{PORT}/index.html?test')
         page.wait_for_function('window.__shell !== undefined', timeout=30000)
+
+        # Options > Controls > Touch controls: moving any slider leaves every other one alone
+        # (Tilt move speed and Tilt turn speed used to zero each other)
+        bad = page.evaluate(f"""(async () => {{
+            const s = await import('/src/shell/settings.js');
+            s.update({{ touchScheme: {a.scheme}, tiltMove: 4, tiltTurn: 6 }});
+            const m = __shell.menu;
+            m.push(__shell.screens.touch());
+            const sliders = () => m.items.filter((i) => i.type === 'slider');
+            const vals = () => Object.fromEntries(sliders().map((i) => [i.label, i.get()]));
+            const bad = [];
+            for (const it of sliders()) {{
+              if (it.disabled) continue;
+              const before = vals();
+              m.adjust(it, it.get() < it.max ? 1 : -1);
+              const after = vals();
+              if (after[it.label] === before[it.label]) bad.push(it.label + ' did not move');
+              for (const k of Object.keys(before)) if (k !== it.label && after[k] !== before[k]) bad.push(it.label + ' changed ' + k);
+            }}
+            m.pop();
+            s.update({{ tiltMove: 0, tiltTurn: 0 }});
+            return bad;
+        }})()""")
+        check('touch sliders: each sets only its own value', not bad, bad)
         page.evaluate(f"""(async () => {{
             const s = await import('/src/shell/settings.js');
             s.update({{ touchScheme: {a.scheme}, touchLayout: null, touchControls: 'auto' }});
@@ -103,6 +130,9 @@ def main():
         s0 = status()
         if a.scheme == 0:
             drag(sx, sy, sx + 70, sy, 0.6)
+        elif a.scheme == 3:
+            lx, ly = v(330, 120)
+            drag(lx, ly, lx + 100, ly, 0.3)
         elif a.scheme == 1:
             rx, ry = v(480 - 64, 276 - 64)
             drag(rx, ry, rx + 60, ry, 0.6)
@@ -126,12 +156,13 @@ def main():
         # that only moves on Doom's 35 tics a second leaves many frames where the view stands still
         # (at 60 frames a second, about 4 in 10); drawn between tics, nearly every frame moves.
         hx, hy, dx = (sx, sy, 70) if a.scheme == 0 else (*v(480 - 64, 276 - 64), 60)
-        touch('touchStart', [(1, (hx, hy))])
-        for i in range(1, 8):
-            touch('touchMove', [(1, (hx + dx * i / 7, hy))])
-            time.sleep(0.02)
-        time.sleep(0.4)
-        still = [0, 0] if a.scheme == 2 else page.evaluate("""(async () => { const m = __shell.engine.mod;
+        if a.scheme != 3:   # (the Modern layout turns only while the finger moves: below)
+            touch('touchStart', [(1, (hx, hy))])
+            for i in range(1, 8):
+                touch('touchMove', [(1, (hx + dx * i / 7, hy))])
+                time.sleep(0.02)
+            time.sleep(0.4)
+        still = [0, 0] if a.scheme in (2, 3) else page.evaluate("""(async () => { const m = __shell.engine.mod;
           const view = () => { const p = m._sharedoom_view() >> 2; return Array.from(m.HEAP32.subarray(p, p + 5)); };
           let last = view(), frames = 0, still = 0;
           const t0 = performance.now();
@@ -144,17 +175,62 @@ def main():
             last = v;
           }
           return [frames, still]; })()""")
-        touch('touchEnd', [])
-        time.sleep(0.4)
-        check('turning is drawn smoothly (the view turns on nearly every frame)', a.scheme == 2 or (still[0] > 20 and still[1] <= still[0] * 0.15),
+        if a.scheme != 3:
+            touch('touchEnd', [])
+            time.sleep(0.4)
+        check('turning is drawn smoothly (the view turns on nearly every frame)', a.scheme in (2, 3) or (still[0] > 20 and still[1] <= still[0] * 0.15),
               f'{still[1]} of {still[0]} frames without a turn')
 
         # fire: hold the fire button; pistol ammo goes down
         s0 = status()
-        fx, fy = v(480 - 40, 276 - 64) if a.scheme == 0 else v(480 - 40, 40)
+        fx, fy = v(480 - 40, 276 - 64) if a.scheme == 0 else v(480 - 72, 276 - 84) if a.scheme == 3 else v(480 - 40, 40)
         drag(fx, fy, fx, fy, 1.0, tid=2)
         s1 = status()
         check('fire spends ammo', s1[16] < s0[16], f'clip {s0[16]} -> {s1[16]}')
+
+        if a.scheme == 3:
+            # swipe look is direct: a finger resting after a swipe turns nothing more (no ramp)
+            lx, ly = v(330, 120)
+            touch('touchStart', [(1, (lx, ly))])
+            for k in range(1, 9):
+                touch('touchMove', [(1, (lx + 60 * k / 8, ly))])
+                time.sleep(0.02)
+            time.sleep(0.3)
+            a0 = status()[27]
+            time.sleep(0.6)
+            a1 = status()[27]
+            touch('touchEnd', [])
+            time.sleep(0.2)
+            check('Modern: a resting finger does not turn', a0 == a1, f'{a0} -> {a1}')
+            # the same swipe twice as far turns about twice as much (no acceleration)
+            def swipe_turn(dist):
+                b0 = status()[27]
+                drag(lx, ly, lx + dist, ly, 0.2)
+                d = (status()[27] - b0) & 0xffff
+                return min(d, 0x10000 - d)
+            t1, t2 = swipe_turn(40), swipe_turn(80)
+            check('Modern: turning follows the finger 1:1', t1 > 0 and 1.6 < t2 / t1 < 2.4, f'{t1} then {t2}')
+            # fire looks while dragged
+            s0 = status()
+            drag(fx, fy, fx - 90, fy, 0.5, tid=2)
+            s1 = status()
+            d = (s1[27] - s0[27]) & 0xffff
+            check('Modern: dragging fire turns and fires', min(d, 0x10000 - d) > 2000 and s1[16] < s0[16], (min(d, 0x10000 - d), s0[16], s1[16]))
+            # use (on press); no jump button (Doom has none)
+            page.evaluate("""(() => { const e = __shell.engine; window.__presses = [];
+              const real = e.touchPress.bind(e); e.touchPress = (w, a) => { window.__presses.push([w, a]); real(w, a); }; })()""")
+            tap(*v(480 - 160, 276 - 36))
+            pr = page.evaluate('window.__presses.filter(([w]) => w === 6 || w === 1)')
+            check('Modern: use presses; no jump button', pr[:1] == [[1, 0]] and 'jump' not in page.evaluate('Object.keys(__shell.touch?.huds || {})'), pr)
+            # with mouse look on, swiping up looks up
+            page.evaluate("import('./src/shell/settings.js').then((m) => m.update({ mouseLook: true }))")
+            time.sleep(0.4)
+            l0 = page.evaluate('__shell.engine.playerStatus(0)[13]')
+            drag(lx, ly + 80, lx, ly - 20, 0.3)
+            l1 = page.evaluate('__shell.engine.playerStatus(0)[13]')
+            page.evaluate("import('./src/shell/settings.js').then((m) => m.update({ mouseLook: false }))")
+            time.sleep(0.3)
+            check('Modern: swiping up looks up (mouse look on)', l1 > l0, f'{l0} -> {l1}')
 
         # weapon picker: tap the middle of the status bar
         tap(*v(240, 280))

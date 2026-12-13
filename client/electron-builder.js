@@ -54,7 +54,7 @@ function config(env, platform) {
     productName: 'ShareDoom',
     artifactName: 'ShareDoom-${version}-${os}-${arch}.${ext}',
     directories: { output: 'dist' },
-    files: ['main.js', 'preload.js', 'updates.js', 'policy.js', 'icon.png', 'package.json'],
+    files: ['main.js', 'preload.js', 'updates.js', 'policy.js', 'display.js', 'icon.png', 'package.json'],
     extraMetadata: { sharedoomRepo: `${owner}/${name}`, homepage: `https://github.com/${owner}/${name}` },
     extraResources: [{ from: '../build/site', to: 'game', filter: ['**/*', '!sw.js'] }],
     icon,

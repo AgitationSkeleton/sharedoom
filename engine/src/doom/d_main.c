@@ -528,6 +528,7 @@ void D_BindVariables(void)
     M_BindIntVariable("crispy_widescreen",      &crispy->widescreen);
     M_BindIntVariable("sharedoom_fix_ouchface", &sd_fix_ouchface); // [sharedoom]
     M_BindIntVariable("sharedoom_fix_medikit",  &sd_fix_medikit);  // [sharedoom]
+    M_BindIntVariable("sharedoom_damage_flash", &sd_damage_flash); // [sharedoom]
 }
 
 //

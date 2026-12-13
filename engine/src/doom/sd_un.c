@@ -33,6 +33,7 @@
 #include "w_wad.h"
 #include "z_zone.h"
 #include "sd_rando.h"
+#include "st_stuff.h"
 #include "sd_un.h"
 
 #ifdef __EMSCRIPTEN__
@@ -109,6 +110,7 @@ typedef struct
 
 static ghost_t ghosts[MAXGHOSTS];
 static int numghosts, ghosts_drawn, names_drawn;
+static int names_bottom;          // tests: the lowest name's bottom edge since the last clear (320x200)
 extern lighttable_t **spritelights;   // r_things.c: this sector's light (set before the ghosts)
 #define DEAD_FRAME 13                 // N: PLAYN0, the body as it stays
 
@@ -121,6 +123,7 @@ void SD_UnLevelStart(void)
 SD_EXPORT void sharedoom_ghosts_clear(void)
 {
     numghosts = 0;
+    names_bottom = 0;
 }
 
 // A ghost at map units (x, y); label: "NAME" and the time, shown above it ("" for none).
@@ -268,12 +271,27 @@ static void DrawText(int x, int y, const char *s)
 
 void SD_GhostNames(void)
 {
+    const int h = hu_font[0] ? SHORT(hu_font[0]->height) : 7;
+    // the 3D view in 320x200 units (as V_DrawPatch takes them): never over the
+    // border, the status bar, the full-screen HUD or the message line
+    const int left = (viewwindowx >> crispy->hires) - WIDESCREENDELTA;
+    const int right = ((viewwindowx + scaledviewwidth) >> crispy->hires) - WIDESCREENDELTA;
+    int top = viewwindowy >> crispy->hires;
+    int bottom = (viewwindowy + viewheight) >> crispy->hires;
     int i;
+
+    if (top < HU_MSGY + h + 1)
+    {
+        top = HU_MSGY + h + 1;
+    }
+    if (viewheight == SCREENHEIGHT && bottom > ST_Y)
+    {
+        bottom = ST_Y;                    // full screen: the HUD and widgets live down here
+    }
 
     for (i = 0; i < numghosts; i++)
     {
         const ghost_t *g = &ghosts[i];
-        const int h = hu_font[0] ? SHORT(hu_font[0]->height) : 7;
         int w, x, y;
 
         if (g->frame != framecount || !g->label[0]
@@ -284,14 +302,20 @@ void SD_GhostNames(void)
         w = TextWidth(g->label);
         x = g->sx - w / 2;
         y = g->sy - h - 2;
-        if (x < -WIDESCREENDELTA || x + w > ORIGWIDTH + WIDESCREENDELTA || y < 0 || y + h > ORIGHEIGHT)
+        if (x < left || x + w > right || y < top || y + h > bottom)
         {
             continue;
         }
         dp_translation = cr[CR_GRAY];
+        dp_translucent = true;
         DrawText(x, y, g->label);
+        dp_translucent = false;
         dp_translation = NULL;
         names_drawn++;
+        if (y + h > names_bottom)
+        {
+            names_bottom = y + h;
+        }
     }
 }
 
@@ -299,7 +323,8 @@ void SD_GhostNames(void)
 
 // [0] on, [1] deaths, [2] x, [3] y, [4] angle (1/65536 turns), [5] episode, [6] map of the last
 // death, [7] the run's play time then (tics), [8] levels started, [9] the run's play time now,
-// [10] ghosts, [11] ghost sprites drawn (a counter), [12] names drawn (a counter)
+// [10] ghosts, [11] ghost sprites drawn (a counter), [12] names drawn (a counter),
+// [13] the lowest name's bottom edge since the last clear, [14] the 3D view's bottom (320x200)
 SD_EXPORT int *sharedoom_un_status(void)
 {
     static int out[16];
@@ -318,6 +343,8 @@ SD_EXPORT int *sharedoom_un_status(void)
     out[10] = numghosts;
     out[11] = ghosts_drawn;
     out[12] = names_drawn;
+    out[13] = names_bottom;
+    out[14] = (viewwindowy + viewheight) >> crispy->hires;
     return out;
 }
 

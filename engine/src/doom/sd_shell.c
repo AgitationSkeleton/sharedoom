@@ -36,6 +36,7 @@ extern void ST_Start(void);
 
 int sd_fix_ouchface = 1;
 int sd_fix_medikit = 1;
+int sd_damage_flash = 10;   // tenths of the damage red (Options > Video > Damage flash)
 
 extern void R_InitLightTables(void);
 extern void P_SegLengths(boolean contrast_only);

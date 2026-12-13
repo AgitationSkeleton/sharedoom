@@ -66,6 +66,7 @@
 #include "m_misc.h"
 #include "crispy.h"
 #include "sd_local.h"
+#include "sd_fixes.h"
 #ifdef __EMSCRIPTEN__
 extern char sd_chatline[80];   // sd_online.c
 extern boolean sd_chaton;
@@ -409,7 +410,7 @@ static void SetView(int x, int y, int w, int h, int h3d)
 // ST_doPaletteStuff (st_stuff.c) for any player.
 static int PaletteFor(const player_t *plyr)
 {
-    int cnt = plyr->damagecount, palette = 0;
+    int cnt = plyr->damagecount * BETWEEN(0, 10, sd_damage_flash) / 10, palette = 0;
 
     if (plyr->powers[pw_strength])
     {
