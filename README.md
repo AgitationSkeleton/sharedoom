@@ -124,9 +124,9 @@ Settings can be saved to a file or the clipboard and loaded back: Options > Impo
   Once installed it plays offline.
 - **Windows, macOS, Linux:** the desktop app from the [releases page](../../releases/latest).
   The Windows installer and the AppImage update themselves.
-  On Linux the app runs natively on Wayland (needed for mouse look); if the mouse still
+  On Linux, in a Wayland session the app runs on XWayland, where mouse look works (it restarts
+  itself with `--ozone-platform=x11`); `SHAREDOOM_WAYLAND=1` keeps native Wayland. If the mouse still
   escapes the window, run it in gamescope: `gamescope -f --force-grab-cursor -- ./ShareDoom-*.AppImage`.
-  `--ozone-platform=x11` forces XWayland.
 - **Android:** the APK from the releases page. The app tells you when a new version is out.
 
 <p>

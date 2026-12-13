@@ -177,9 +177,14 @@ export class Menu {
     return false;                           // up/down past the end: wrap as usual
   }
 
+  /** A text page (credits, licences): nothing to choose but the Back the menu adds, so Up/Down scroll. */
+  textPage(items = this.items) {
+    return !!this.screen?.page && !items.some((it) => selectable(it) && !it.back);
+  }
+
   move(dir) {
     const items = this.items;
-    if (this.screen?.page && !items.some(selectable)) {           // text page: scroll
+    if (this.textPage(items)) {                                    // text page: scroll
       this.root.querySelector('.items')?.scrollBy({ top: dir * 40 * this.scale, behavior: 'smooth' });
       return;
     }
@@ -584,7 +589,8 @@ export class Menu {
     this._renderedScreen = s;
     if (list) {
       if (keepScroll) list.scrollTop = keepScroll;
-      list.querySelector(`.item[data-i="${this.sel}"]`)?.scrollIntoView({ block: 'nearest' });
+      // (a text page opens at its top; its Back is reached by scrolling or Esc)
+      if (!this.textPage()) list.querySelector(`.item[data-i="${this.sel}"]`)?.scrollIntoView({ block: 'nearest' });
     } else {
       for (const el of box.querySelectorAll('[data-panel] .items')) {
         const k = el.parentElement.dataset.panel;

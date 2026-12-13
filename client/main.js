@@ -17,8 +17,8 @@
 //                          activation), muted, no update check
 //   --no-update            no update check
 //   --user-data=DIR        keep settings and saves in DIR (tests)
-//   --ozone-platform=x11   Linux: XWayland (else a Wayland session runs natively, display.js;
-//                          SHAREDOOM_NO_WAYLAND=1 also keeps Chromium's own choice)
+//   --ozone-platform=...   Linux: the display server (a Wayland session otherwise starts again on
+//                          XWayland, display.js; SHAREDOOM_WAYLAND=1 keeps native Wayland)
 
 const { app, BrowserWindow, protocol, net, shell, Menu, ipcMain } = require('electron');
 const fs = require('fs');
@@ -27,7 +27,7 @@ const { execFileSync } = require('child_process');
 const { pathToFileURL } = require('url');
 const { updateMode, macDeveloperSigned, setupUpdates } = require('./updates');
 const { externalOk, permissionOk } = require('./policy');
-const { waylandRelaunch, waylandFeatures } = require('./display');
+const { x11Relaunch, waylandFeatures } = require('./display');
 
 // The repository (links out are allowed only into it): written into the packaged package.json
 // by electron-builder.js, else read from src/offline/native.js as electron-builder.js does.
@@ -53,12 +53,10 @@ const testAt = TEST && testArg ? testArg.split(',').map(Number) : null;
 
 if (arg('--user-data')) app.setPath('userData', path.resolve(arg('--user-data')));
 
-// Linux: native Wayland in a Wayland session (display.js says why). Ozone is chosen before this
-// file runs, so a session Chromium put on XWayland starts again with --ozone-platform=wayland.
+// Linux: XWayland in a Wayland session (display.js says why). Ozone is chosen before this file
+// runs, so a session Chromium put on native Wayland starts again with --ozone-platform=x11.
 const OZONE = app.commandLine.getSwitchValue('ozone-platform');
-const RELAUNCH = TEST ? null : waylandRelaunch({
-  platform: process.platform, env: process.env, argv: process.argv, ozone: OZONE, execPath: process.execPath,
-});
+const RELAUNCH = TEST ? null : x11Relaunch({ platform: process.platform, env: process.env, argv: process.argv, ozone: OZONE, execPath: process.execPath });
 if (!RELAUNCH && process.platform === 'linux' && OZONE === 'wayland') {
   // (the feature list is read again after this file runs, so this one takes)
   app.commandLine.appendSwitch('enable-features', waylandFeatures(app.commandLine.getSwitchValue('enable-features')));
@@ -191,7 +189,7 @@ ipcMain.on('set-fullscreen', (_event, on) => { if (win) win.setFullScreen(!!on);
 // One window: a second start brings the first back.
 if (RELAUNCH) {
   // (before taking the single-instance lock; Electron's relauncher waits for this process to end)
-  process.env.SHAREDOOM_WAYLAND_RELAUNCHED = '1';
+  process.env.SHAREDOOM_X11_RELAUNCHED = '1';
   app.whenReady().then(() => { app.relaunch(RELAUNCH); app.exit(0); });
 } else if (!app.requestSingleInstanceLock() && !TEST) {
   app.quit();

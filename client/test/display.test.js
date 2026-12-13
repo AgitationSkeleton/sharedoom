@@ -1,54 +1,50 @@
 // Unit checks of the Linux display-server choice (client/display.js), in plain Node:  cd client; npm test
 //
-// A Wayland session that Chromium put on XWayland starts again on native Wayland (pointer lock
-// needs it), and nothing else ever does: not X11, Windows or macOS, not a player's own
-// --ozone-platform, not without the Wayland socket, never twice.
+// A Wayland session with XWayland starts again on XWayland (pointer lock works there; players
+// found it broken on native Wayland), and nothing else ever does: not X11, Windows or macOS, not
+// a player's own --ozone-platform, not SHAREDOOM_WAYLAND=1, not without XWayland, never twice.
 
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { waylandRelaunch, waylandFeatures, waylandSocket } = require('../display');
+const { x11Relaunch, waylandFeatures, waylandSession } = require('../display');
 
-const SOCK = '/run/user/1000/wayland-0';
-const exists = (p) => p === SOCK;
 const base = {
-  platform: 'linux', ozone: 'x11', execPath: '/tmp/.mount_X/sharedoom', exists,
+  platform: 'linux', ozone: 'wayland', execPath: '/tmp/.mount_X/sharedoom',
   argv: ['/tmp/.mount_X/sharedoom', '--no-update'],
   env: { WAYLAND_DISPLAY: 'wayland-0', XDG_RUNTIME_DIR: '/run/user/1000', DISPLAY: ':0' },
 };
 
-test('a Wayland session on XWayland starts again with --ozone-platform=wayland', () => {
-  const r = waylandRelaunch(base);
-  assert.deepStrictEqual(r, { execPath: base.execPath, args: ['--no-update', '--ozone-platform=wayland'] });
+test('a Wayland session starts again with --ozone-platform=x11', () => {
+  assert.deepStrictEqual(x11Relaunch(base), { execPath: base.execPath, args: ['--no-update', '--ozone-platform=x11'] });
+  assert.ok(x11Relaunch({ ...base, ozone: '' }), 'whatever Chromium picked, unless x11');
+  assert.ok(x11Relaunch({ ...base, ozone: 'auto' }));
 });
 
 test('an AppImage starts the AppImage itself (its mount goes away)', () => {
-  const r = waylandRelaunch({ ...base, env: { ...base.env, APPIMAGE: '/home/p/ShareDoom.AppImage' } });
+  const r = x11Relaunch({ ...base, env: { ...base.env, APPIMAGE: '/home/p/ShareDoom.AppImage' } });
   assert.strictEqual(r.execPath, '/home/p/ShareDoom.AppImage');
 });
 
-test('XDG_SESSION_TYPE=wayland with no WAYLAND_DISPLAY: the default socket', () => {
-  const env = { XDG_SESSION_TYPE: 'wayland', XDG_RUNTIME_DIR: '/run/user/1000', DISPLAY: ':0' };
-  assert.ok(waylandRelaunch({ ...base, env }));
-  assert.strictEqual(waylandSocket(env, exists), SOCK);
+test('XDG_SESSION_TYPE=wayland alone counts as Wayland', () => {
+  assert.ok(waylandSession({ XDG_SESSION_TYPE: 'wayland' }));
+  assert.ok(x11Relaunch({ ...base, env: { XDG_SESSION_TYPE: 'wayland', DISPLAY: ':0' } }));
 });
 
 test('never otherwise', () => {
   const no = [
     { ...base, platform: 'win32' },
     { ...base, platform: 'darwin' },
-    { ...base, ozone: 'wayland' },                                   // already native
-    { ...base, ozone: '' },                                          // no ozone at all
+    { ...base, ozone: 'x11' },                                       // already XWayland
     { ...base, env: { DISPLAY: ':0' } },                             // plain X11 session
-    { ...base, exists: () => false },                                // no socket: Chromium would not start
-    { ...base, env: { ...base.env, XDG_RUNTIME_DIR: undefined } },   // relative name, nowhere to look
-    { ...base, argv: [...base.argv, '--ozone-platform=x11'] },       // the player's choice
-    { ...base, argv: [...base.argv, '--ozone-platform', 'x11'] },
-    { ...base, env: { ...base.env, SHAREDOOM_NO_WAYLAND: '1' } },
-    { ...base, env: { ...base.env, SHAREDOOM_WAYLAND_RELAUNCHED: '1' } },   // never twice
+    { ...base, env: { WAYLAND_DISPLAY: 'wayland-0' } },              // no XWayland
+    { ...base, argv: [...base.argv, '--ozone-platform=wayland'] },   // the player's choice
+    { ...base, argv: [...base.argv, '--ozone-platform', 'wayland'] },
+    { ...base, env: { ...base.env, SHAREDOOM_WAYLAND: '1' } },
+    { ...base, env: { ...base.env, SHAREDOOM_X11_RELAUNCHED: '1' } },     // never twice
   ];
-  for (const c of no) assert.strictEqual(waylandRelaunch(c), null, JSON.stringify({ ...c, exists: undefined }));
+  for (const c of no) assert.strictEqual(x11Relaunch(c), null, JSON.stringify(c));
 });
 
 test('waylandFeatures keeps the features already asked for', () => {
