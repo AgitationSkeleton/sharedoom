@@ -18,6 +18,8 @@ int     SD_ItemRespawnTics(void);               // ... after this long ...
 boolean SD_ItemMayRespawn(mapthing_t *mthing);  // ... if this one may (powerups)
 boolean SD_DamageAllowed(mobj_t *target, mobj_t *inflictor, mobj_t *source, int damage); // friendly fire
 boolean SD_CountFrag(player_t *killer, player_t *victim);   // P_KillMobj: suicides
+void    SD_BarrelBlame(mobj_t *barrel, mobj_t *source);     // P_DamageMobj: who set a barrel off
+void    SD_ShareCard(player_t *player, int card);   // P_TouchSpecialThing: co-op keys are everyone's
 boolean SD_ExitAllowed(int special);            // exit lines in deathmatch
 boolean SD_SpawnFarthest(int playernum);        // G_DeathMatchSpawnPlayer
 void    SD_SpawnProtect(player_t *p);           // P_SpawnPlayer

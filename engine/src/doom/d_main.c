@@ -184,6 +184,7 @@ void D_ProcessEvents (void)
 
 // wipegamestate can be set to -1 to force a wipe on the next draw
 gamestate_t     wipegamestate = GS_DEMOSCREEN;
+int             sd_wipes; // [sharedoom] screen wipes started (tests)
 
 boolean D_Display (void)
 {
@@ -226,6 +227,7 @@ boolean D_Display (void)
     if (gamestate != wipegamestate)
     {
 	wipe = true;
+	sd_wipes++; // [sharedoom] for tests (Engine.gameStatus()[49])
 	wipe_StartScreen(0, 0, SCREENWIDTH, SCREENHEIGHT);
     }
     else

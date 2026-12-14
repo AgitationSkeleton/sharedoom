@@ -120,6 +120,7 @@ enum { PK_HELLO = 'H', PK_CMDS = 'C', PK_TIC = 'T', PK_SNAP = 'S', PK_REJECT = '
 #define BODYQUESIZE  32          // g_game.c
 
 static boolean is_host, joining, started;
+static boolean resyncing;                  // a snapshot to get back in step (not a drop-in)
 static int slotkind[MAXPLAYERS];           // -sdslots
 static int maketic;                        // local ticcmds built
 static int buildclock = -1;                // I_GetTime of the last build
@@ -204,6 +205,8 @@ static mobj_t pred_mo;
 static player_t pred_pl;
 static localview_t pred_lv;
 static int pred_prnd;
+static short ownkeyturn;         // the last ticcmd built: its key and pad turning (BuildLocal)
+int SD_KeyboardLocal(void);      // sd_local.c
 extern int prndindex;
 
 // chat input line for split views (sd_split.c)
@@ -477,7 +480,16 @@ static void BuildLocal(ticcmd_t *out)
         ticcmd_t cmd;
 
         memset(&cmd, 0, sizeof(cmd));
+        if (i == 0)
+            localview.ticangleturn = 0;     // (G_BuildTiccmd: this ticcmd's key and pad turning)
         sd_local.build(i, &cmd, maketic);
+        if (i == 0)
+        {
+            // the part of the turn to spread over the tic in the drawn view (SD_OnlineOwnView):
+            // the keys' and pads'; the mouse's was drawn as it came. Without the keyboard and
+            // mouse, all of it.
+            ownkeyturn = SD_KeyboardLocal() == 0 ? localview.ticangleturn : cmd.angleturn;
+        }
         if (cmd.buttons & BT_SPECIAL)
         {
             cmd.buttons = 0;        // no pausing or saving a netgame
@@ -843,6 +855,15 @@ static void WriteExtra(buf_t *b)
         for (mo = blocklinks[i]; mo; mo = mo->bnext)
             BInt(b, MobjIndex(mo));
     }
+
+    // what each sector last heard (P_NoiseAlert): a savegame clears it, but a monster that has
+    // not seen anyone yet wakes by it (A_Look), so a joiner without it would play on with
+    // sleeping monsters the host's game has woken, and fall out of step
+    for (i = 0; i < numsectors; i++)
+    {
+        BInt(b, MobjIndex(sectors[i].soundtarget));
+        BInt(b, sectors[i].soundtraversed);
+    }
     BInt(b, SNAP_MAGIC);
 }
 
@@ -1132,12 +1153,22 @@ static boolean LoadSnapshot(const byte *data, int total)
     }
     RelinkThinkers(&r);
     ReadLinks(&r);
+    for (i = 0; i < numsectors && !r.bad; i++)
+    {
+        sectors[i].soundtarget = MobjAt(RInt(&r));
+        sectors[i].soundtraversed = RInt(&r);
+    }
     if (RInt(&r) != SNAP_MAGIC || r.bad)
         return false;
 
     paused = false;
     displayplayer = consoleplayer;
     R_FillBackScreen();
+    // A resync in the middle of a level is the same level a moment on: no screen wipe
+    // (G_InitNew asked for one). A drop-in's first picture still melts in.
+    if (resyncing)
+        wipegamestate = gamestate;
+    resyncing = false;
     return true;
 }
 
@@ -1359,6 +1390,7 @@ static void SendCmds(int now)
 
 static void Resync(void)
 {
+    resyncing = true;
     joining = true;
     nonce++;
     hellotime = -1000;
@@ -1926,6 +1958,32 @@ angle_t SD_OnlineTurnAhead(const player_t *player)
         }
     }
     return a;
+}
+
+// The drawn view of this node's keyboard player between tics (R_SetupFrame, the camera
+// interpolated): its angle beyond its thing's. Every ticcmd built is in it at once (on a
+// member, the ones the host has not used yet too: SD_OnlineTurnAhead), and so is the mouse
+// turning not yet in one (localview.angle), as Crispy draws a single player's mouse. Only the
+// last ticcmd's key and pad turning is spread over the tic it was built for, by this page's
+// own clock (ticcmds are built on it), as Crispy's localview.ticangle does it.
+// Before: the view took the thing's angle between its last two tics whenever no mouse turning
+// was waiting, which on every new tic drew the mouse's last turn back and then forth again
+// (a turning view that shook 35 times a second). false: not to (as SD_OnlineTurnAhead).
+boolean SD_OnlineOwnView(const player_t *player, angle_t *ahead)
+{
+    fixed_t frac;
+    int64_t left;
+
+    if (!sd_online || !started || joining || demoplayback || player != &players[consoleplayer]
+        || player->playerstate != PST_LIVE || !player->mo || player->mo->reactiontime)
+        return false;
+    if (!is_host && !predicted && (usedcount < 0 || ((sentcount - (unsigned) usedcount) & 255) >= 200))
+        return false;       // (not known which turns the thing has: as before)
+    *ahead = SD_OnlineTurnAhead(player);
+    frac = I_GetFracRealTime();
+    left = (int64_t) (FRACUNIT - frac) * ((int64_t) ownkeyturn << 16) / FRACUNIT;
+    *ahead -= (angle_t) left;
+    return true;
 }
 
 // ---- own moves ahead of the host ---------------------------------------------

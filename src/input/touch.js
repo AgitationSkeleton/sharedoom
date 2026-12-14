@@ -14,6 +14,12 @@
 // follows it past its edge), swipe-to-look on the right half (the finger's
 // motion turns the view directly: no stick, no ramp), a fire button that looks
 // as it is dragged, and a use button (Doom has no jumping). See modern().
+//
+// Splitscreen touch (startSplit): every touch player gets a whole set of these
+// controls in their own view's rectangle, driving only their own player (each
+// a TouchControls "seat" fed by this one's pointers: a finger belongs to the
+// seat where it went down). "Facing" turns player 2's controls 180 degrees with
+// their view (engine sd_split.c), for two players across a phone lying flat.
 
 const VW = 480, VH = 320;
 const BOTTOM = VH - 44;                 // above the status bar
@@ -74,13 +80,22 @@ export class TouchControls {
    * @param {HTMLElement} host   the game area
    * @param {object} hooks { settings(), engine(), wads(), smallText(s, opt), onMenu(), sound(name) }
    */
-  constructor(host, hooks) {
+  constructor(host, hooks, seat = null) {
     this.host = host;
     this.hooks = hooks;
-    this.canvas = document.createElement('canvas');
-    this.canvas.className = 'touch-layer';
-    host.append(this.canvas);
-    this.ctx = this.canvas.getContext('2d');
+    this.seat = seat;                // splitscreen: { parent, local, rect(), flip } (see startSplit)
+    this.seats = null;               // splitscreen: the seats this layer feeds
+    if (seat) {
+      // a seat draws on its parent's layer and gets its touches from it
+      this.parent = seat.parent;
+      this.canvas = this.parent.canvas;
+      this.ctx = this.parent.ctx;
+    } else {
+      this.canvas = document.createElement('canvas');
+      this.canvas.className = 'touch-layer';
+      host.append(this.canvas);
+      this.ctx = this.canvas.getContext('2d');
+    }
     this.touches = new Map();        // pointerId -> touch
     this.huds = {};
     this.active = false;             // touch controls in use for this game
@@ -89,8 +104,10 @@ export class TouchControls {
     this.tilt = 0;
     this.tiltHistory = [];
     this.automap = { prev: null, pinch: null };
-    this.sprites = new Map();
+    this.sprites = seat ? this.parent.sprites : new Map();
     this.editing = null;
+    this.sink = seat ? seatEngine(() => hooks.engine(), seat.local) : null;
+    if (seat) return;
 
     const opt = { passive: false };
     const c = this.canvas;
@@ -113,21 +130,40 @@ export class TouchControls {
   // ---- lifecycle -----------------------------------------------------------
 
   /** A game started. Touch controls run if the device or the setting asks. */
-  start() {
+  start(seats = null) {
+    this.seats = null;
     this.running = true;
     this.weaponSelect = false;
     this.touches.clear();
     this.sprites.clear();
     this.layout(true);
-    this.setActive(this.wanted());
+    if (seats) {
+      // (only the touch players' sets come on: another player's would auto-use for them)
+      this.seats = seats.map((s) => new TouchControls(null, this.hooks, { ...s, parent: this }));
+      this.setActive(true);
+    } else {
+      this.setActive(this.wanted());
+    }
     this.loop();
   }
 
   stop() {
     this.running = false;
     this.setActive(false);
+    this.seats = null;
+    this.hooks.engine()?.touchSelect?.(0);
     this.clear();
   }
+
+  /**
+   * Splitscreen: a whole set of touch controls for each of these local players, each in its own
+   * rectangle of this layer. seats: [{ local, rect: () => { x, y, width, height } (CSS pixels in
+   * the layer), flip: turned 180 degrees }].
+   */
+  startSplit(seats) { this.start(seats); }
+
+  /** The engine, or for a seat the engine's calls for its own player (seatEngine). */
+  engine() { return this.sink || this.hooks.engine(); }
 
   wanted() {
     const mode = this.hooks.settings().touchControls;
@@ -138,8 +174,13 @@ export class TouchControls {
 
   setActive(on) {
     this.active = on;
-    document.body.classList.toggle('touch-active', on && this.running);
-    const eng = this.hooks.engine();
+    if (!this.seat) document.body.classList.toggle('touch-active', on && this.running);
+    if (this.seats) {
+      for (const seat of this.seats) seat.setActive(on);
+      if (!on) this.clear();
+      return;
+    }
+    const eng = this.engine();
     if (eng) {
       eng.touchActive(on);
       eng.touchPress(5, this.hooks.settings().autoUse ? 1 : 0);
@@ -148,18 +189,27 @@ export class TouchControls {
     if (!on) this.clear();
   }
 
-  clear() { this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height); }
+  clear() {
+    // (a seat draws under its parent's transform: its own rectangle is 0, 0, w, h)
+    if (this.seat) this.ctx.clearRect(0, 0, this.w, this.h);
+    else this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+  }
 
   // ---- geometry ------------------------------------------------------------
 
   layout(force) {
-    const r = this.canvas.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    if (!force && r.width === this.w && r.height === this.h && this.dpr === dpr && this.layoutKey === this.key()) return;
+    const r = this.seat ? this.seat.rect() : this.canvas.getBoundingClientRect();
+    const dpr = this.seat ? this.parent.dpr : Math.min(window.devicePixelRatio || 1, 2);
+    const moved = this.seat && (r.x !== this.ox || r.y !== this.oy);
+    if (!force && !moved && r.width === this.w && r.height === this.h && this.dpr === dpr && this.layoutKey === this.key()) return;
     this.w = r.width; this.h = r.height; this.dpr = dpr; this.layoutKey = this.key();
-    this.canvas.width = Math.round(r.width * dpr);
-    this.canvas.height = Math.round(r.height * dpr);
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (this.seat) {
+      this.ox = r.x; this.oy = r.y;
+    } else {
+      this.canvas.width = Math.round(r.width * dpr);
+      this.canvas.height = Math.round(r.height * dpr);
+      this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
     const s = this.hooks.settings();
     // iOS uses the small sticks when the display is at least 1024 wide (iPad).
     const base = schemeLayout(s.touchScheme, r.width >= 1024);
@@ -209,11 +259,28 @@ export class TouchControls {
     if (!this.sawTouch) { this.sawTouch = true; if (this.running && !this.active && this.wanted()) this.setActive(true); }
     this.canvas.setPointerCapture?.(e.pointerId);
     const [x, y] = this.point(e);
-    this.touches.set(e.pointerId, { id: e.pointerId, x, y, down: true, stateCount: 0, owner: null, startX: x, startY: y });
+    if (this.seats && !this.editing) {
+      // splitscreen: the finger is the seat's where it went down, until it lifts
+      const seat = this.seatAt(x, y);
+      if (seat) seat.touchDown(e.pointerId, ...seat.toSeat(x, y));
+      return;
+    }
+    this.touchDown(e.pointerId, x, y);
     if (this.editing) this.editDown(x, y);
   }
 
+  touchDown(id, x, y) {
+    this.touches.set(id, { id, x, y, down: true, stateCount: 0, owner: null, startX: x, startY: y });
+  }
+
   move(e) {
+    if (this.seats && !this.editing) {
+      for (const seat of this.seats) {
+        const t = seat.touches.get(e.pointerId);
+        if (t) { e.preventDefault(); [t.x, t.y] = seat.toSeat(...this.point(e)); }
+      }
+      return;
+    }
     const t = this.touches.get(e.pointerId);
     if (!t) return;
     e.preventDefault();
@@ -222,11 +289,36 @@ export class TouchControls {
   }
 
   up(e) {
+    if (this.seats && !this.editing) {
+      for (const seat of this.seats) {
+        const t = seat.touches.get(e.pointerId);
+        if (t) { e.preventDefault(); t.down = false; }
+      }
+      return;
+    }
     const t = this.touches.get(e.pointerId);
     if (!t) return;
     e.preventDefault();
     t.down = false;
     if (this.editing) this.editUp();
+  }
+
+  /** The seat whose rectangle holds a layer point (one outside every view: the nearest). */
+  seatAt(x, y) {
+    let best = null, bestD = Infinity;
+    for (const seat of this.seats) {
+      seat.layout(false);
+      const dx = Math.max(seat.ox - x, 0, x - (seat.ox + seat.w)), dy = Math.max(seat.oy - y, 0, y - (seat.oy + seat.h));
+      const d = dx * dx + dy * dy;
+      if (d < bestD) { bestD = d; best = seat; }
+    }
+    return best;
+  }
+
+  /** A layer point in this seat's own coordinates (turned with a Facing seat). */
+  toSeat(x, y) {
+    const lx = x - this.ox, ly = y - this.oy;
+    return this.seat.flip ? [this.w - lx, this.h - ly] : [lx, ly];
   }
 
   /** Free (unclaimed) touch in a rectangle (TouchInBounds). */
@@ -366,6 +458,7 @@ export class TouchControls {
     requestAnimationFrame(this.frame);
     const op = this.editing ? '1' : String((this.hooks.settings().touchOpacity ?? 10) / 10);
     if (this.canvas.style.opacity !== op) this.canvas.style.opacity = op;
+    if (this.seats && !this.editing) { this.splitFrame(); return; }
     for (const t of this.touches.values()) t.stateCount++;
     try {
       if (this.editing) this.drawEditor();
@@ -377,8 +470,30 @@ export class TouchControls {
 
   update() { this.updateControls(); }
 
+  /** Splitscreen: every seat's controls, each drawn in its own (maybe turned) rectangle. */
+  splitFrame() {
+    this.layout(false);
+    const g = this.ctx;
+    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.clear();
+    for (const seat of this.seats) {
+      for (const t of seat.touches.values()) t.stateCount++;
+      seat.layout(false);
+      g.save();
+      g.translate(seat.ox, seat.oy);
+      if (seat.seat.flip) { g.translate(seat.w, seat.h); g.rotate(Math.PI); }
+      g.beginPath(); g.rect(0, 0, seat.w, seat.h); g.clip();
+      try {
+        if (this.active) seat.updateControls();
+      } finally {
+        g.restore();
+        for (const [id, t] of seat.touches) if (!t.down) seat.touches.delete(id);
+      }
+    }
+  }
+
   updateControls() {
-    const eng = this.hooks.engine();
+    const eng = this.engine();
     if (!eng?.running || document.body.dataset.state !== 'game') {
       // paused or between games: let go of everything (net games keep running)
       if (eng?.running && this.sending) { eng.touchAxes(0, 0, 0, 0); this.sending = false; }
@@ -408,7 +523,7 @@ export class TouchControls {
       eng.touchAxes(0, 0, 0, 0);
       this.drawButton(H.map, 'map');
       if (this.button(H.map)) { eng.automap(false); return; }
-      this.automapControls(eng);
+      if (!this.seat) this.automapControls(eng);    // (a splitscreen view's map follows its player)
       return;
     }
 
@@ -477,8 +592,9 @@ export class TouchControls {
     let turn = -1500 * this.axisHit(H.turnStick);
     const rot = this.rotor(H.turnRotor);
     if (rot) eng.touchAddTurn(Math.round(-50000 * rot));     // rotorTurn
-    const tiltMove = s.tiltMove ? 100 + s.tiltMove * 20 : 0;
-    const tiltTurn = s.tiltTurn ? 1500 + s.tiltTurn * 200 : 0;
+    // (tilt: not in splitscreen, where two players share the one phone)
+    const tiltMove = s.tiltMove && !this.seat ? 100 + s.tiltMove * 20 : 0;
+    const tiltTurn = s.tiltTurn && !this.seat ? 1500 + s.tiltTurn * 200 : 0;
     side += tiltMove * TouchControls.deadBand(this.tilt, TILT_DEADBAND);
     turn -= tiltTurn * TouchControls.deadBand(this.tilt, TILT_DEADBAND);
     forward = Math.max(-TURBO, Math.min(TURBO, Math.round(forward)));
@@ -499,7 +615,7 @@ export class TouchControls {
     this.drawButton(H.scores, 'scores');
     if (this.button(H.menu)) this.hooks.onMenu();
     if (this.button(H.map)) eng.automap(true);
-    if (this.button(H.scores)) this.hooks.onScoreboard?.();
+    if (this.button(H.scores)) this.hooks.onScoreboard?.(this.seat?.local ?? 0);
   }
 
   // ---- the Modern layout (scheme 3: ours, not in iOS) ------------------------
@@ -611,8 +727,8 @@ export class TouchControls {
     }
 
     // tilt, as in the other layouts
-    const tiltMove = s.tiltMove ? 100 + s.tiltMove * 20 : 0;
-    const tiltTurn = s.tiltTurn ? 1500 + s.tiltTurn * 200 : 0;
+    const tiltMove = s.tiltMove && !this.seat ? 100 + s.tiltMove * 20 : 0;
+    const tiltTurn = s.tiltTurn && !this.seat ? 1500 + s.tiltTurn * 200 : 0;
     side += tiltMove * TouchControls.deadBand(this.tilt, TILT_DEADBAND);
     const tturn = -tiltTurn * TouchControls.deadBand(this.tilt, TILT_DEADBAND);
     forward = Math.max(-TURBO, Math.min(TURBO, Math.round(forward)));
@@ -627,7 +743,7 @@ export class TouchControls {
     this.drawButton(H.scores, 'scores');
     if (menu) this.hooks.onMenu();
     if (map) eng.automap(true);
-    if (scores) this.hooks.onScoreboard?.();
+    if (scores) this.hooks.onScoreboard?.(this.seat?.local ?? 0);
   }
 
   /** The floating stick's radius in page pixels (Move stick size). */
@@ -944,6 +1060,26 @@ export class TouchControls {
       }
     }
   }
+}
+
+/**
+ * A splitscreen seat's view of the engine: the touch calls go to its local player's own touch
+ * set (sd_touch.c sharedoom_touch_select), the status is its player's, and the map button opens
+ * its own view's automap.
+ */
+function seatEngine(engine, local) {
+  const sel = () => { const e = engine(); if (e?.running) e.touchSelect(local); return e; };
+  return {
+    get running() { return !!engine()?.running; },
+    touchActive: (on) => sel()?.touchActive(on),
+    touchAxes: (f, s, t, fire) => sel()?.touchAxes(f, s, t, fire),
+    touchAddTurn: (t) => sel()?.touchAddTurn(t),
+    touchAddLook: (l) => sel()?.touchAddLook(l),
+    touchPress: (what, arg) => sel()?.touchPress(what, arg),
+    status: () => engine().seatStatus(local),
+    automap(on) { const e = engine(); if (e?.running && !!e.seatStatus(local)[1] !== on) e.padPress(local, 4); },
+    automapTouch() {},
+  };
 }
 
 function roundRect(g, x, y, w, h, r) {

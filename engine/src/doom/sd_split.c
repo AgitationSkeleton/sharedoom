@@ -86,6 +86,44 @@ extern void SD_AutomapDrawView(pixel_t *buf, int w, int h, player_t *p, fixed_t 
 #define FIELDOFVIEW 2048                        // r_main.c
 #define DISTMAP 2                               // r_main.c
 
+// [sharedoom] "Facing" (two players across a phone or tablet lying flat, as
+// ePSXe's splitscreen for Android): player 2's view is drawn turned 180
+// degrees, and in the top/bottom layout it is the top one, so player 2 sits
+// across from player 1 and each sees their own view the right way up.
+static int split_facing;
+
+#ifdef __EMSCRIPTEN__
+EMSCRIPTEN_KEEPALIVE
+#endif
+void sharedoom_split_facing(int on)
+{
+    split_facing = on != 0;
+}
+
+static boolean Facing(int n)
+{
+    return split_facing && n == 2;
+}
+
+// Turn a rectangle of the framebuffer 180 degrees in place.
+static void TurnRect(int x, int y, int w, int h)
+{
+    int i, j;
+
+    for (j = 0; j < (h + 1) / 2; j++)
+    {
+        pixel_t *const a = I_VideoBuffer + (y + j) * SCREENWIDTH + x;
+        pixel_t *const b = I_VideoBuffer + (y + h - 1 - j) * SCREENWIDTH + x;
+        const int n = a == b ? w / 2 : w;
+        for (i = 0; i < n; i++)
+        {
+            const pixel_t t = a[i];
+            a[i] = b[w - 1 - i];
+            b[w - 1 - i] = t;
+        }
+    }
+}
+
 int SD_SplitViews(void)
 {
     return SD_LocalGame() ? sd_local.count : 1;
@@ -108,8 +146,9 @@ static void ViewRect(int view, int n, int *x, int *y, int *w, int *h)
             }
             else
             {
-                *y = view ? h1 : 0;
-                *h = view ? H - h1 : h1;
+                const int lower = split_facing ? !view : view;   // Facing: player 2 on top
+                *y = lower ? h1 : 0;
+                *h = lower ? H - h1 : h1;
             }
             break;
         case 3:
@@ -836,10 +875,16 @@ void SD_SplitDrawer(void)
         screenblocks = blocks;
         DrawHud(v, p, x, y, w, h - bh, bar);
     }
+    // Facing: player 2's whole view (3D, HUD, status bar) the other way up
+    if (Facing(n))
+    {
+        ViewRect(1, n, &x, &y, &w, &h);
+        TurnRect(x, y, w, h);
+    }
     screenblocks = blocks;
 
-    // thin dividers between the views
-    for (v = 1; v < n; v++)
+    // thin dividers between the views (Facing: view 0 may be the lower one)
+    for (v = 0; v < n; v++)
     {
         ViewRect(v, n, &x, &y, &w, &h);
         if (x > 0)

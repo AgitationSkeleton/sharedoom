@@ -89,6 +89,8 @@ const padCode = (c) => typeof c === 'string' && (c === '' || (/^Pad(\d|1[0-6])$/
 
 /** Local multiplayer (splitscreen) setup, kept between visits. */
 export const LOCAL_DEVICES = ['kbd', 'pad0', 'pad1', 'pad2', 'pad3', 'touch'];
+/** A touch screen with no mouse or trackpad (a phone or tablet). */
+export const TOUCH_ONLY = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
 export const LOCAL_MODES = ['coop', 'dm', 'altdeath', 'tdm', 'ctf'];
 
 // Doom's own options from Crispy Doom (Options > Game): [config variable,
@@ -184,9 +186,11 @@ export const DEFAULTS = Object.freeze({
   padLayout: PAD_LAYOUT,
   // Splitscreen setup
   local: {
-    players: 2, devices: ['kbd', 'pad0', 'pad1', 'pad2'], names: ['Player 1', 'Player 2', 'Player 3', 'Player 4'],
+    // (a phone or tablet with no mouse: two touch players, each with controls in their own view)
+    players: 2, devices: TOUCH_ONLY ? ['touch', 'touch', 'pad0', 'pad1'] : ['kbd', 'pad0', 'pad1', 'pad2'], names: ['Player 1', 'Player 2', 'Player 3', 'Player 4'],
     game: 'doom1:0', map: 1, mode: 'coop', skill: 2, monsters: true, fraglimit: 0, timelimit: 0, side: false,
     bots: 0, botskill: 1, teams: [0, 1, 0, 1], capturelimit: 5, mutators: 0,
+    facing: true,            // 2 players with touch: player 2's view and controls turned to face player 1
   },
   lastGame: { iwad: 'doom1', episode: 0, skill: 2 },
   botSkill: 1,               // skirmish bots: 0 Easy, 1 Normal, 2 Hard, 3 Nightmare
@@ -259,7 +263,7 @@ export function validate(raw) {
     players: clampInt(lo.players, 2, 4, dl.players),
     devices: [0, 1, 2, 3].map((i) => {
       const v = Array.isArray(lo.devices) ? lo.devices[i] : undefined;
-      return LOCAL_DEVICES.includes(v) && (v !== 'touch' || i === 0) ? v : dl.devices[i];
+      return LOCAL_DEVICES.includes(v) ? v : dl.devices[i];
     }),
     names: [0, 1, 2, 3].map((i) => cleanName(Array.isArray(lo.names) && lo.names[i] ? lo.names[i] : dl.names[i])),
     game: typeof lo.game === 'string' ? lo.game : dl.game,
@@ -275,6 +279,7 @@ export function validate(raw) {
     teams: [0, 1, 2, 3].map((i) => clampInt(Array.isArray(lo.teams) ? lo.teams[i] : undefined, 0, 3, dl.teams[i])),
     capturelimit: clampInt(lo.capturelimit, 0, 100, dl.capturelimit),
     mutators: clampInt(lo.mutators, 0, 31, 0),
+    facing: bool(lo.facing, dl.facing),
   };
   const lg = r.lastGame || {};
   const game = {};

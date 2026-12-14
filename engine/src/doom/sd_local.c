@@ -33,6 +33,7 @@
 #include "sd_local.h"
 #include "sd_rando.h"
 #include "sd_obit.h"
+#include "sd_touch.h"
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -239,6 +240,11 @@ void SD_ApplyPad(ticcmd_t *cmd)
     ApplyPad(building, cmd);
 }
 
+int SD_BuildingLocal(void) // [sharedoom] sd_touch.c: whose touch set G_BuildTiccmd merges
+{
+    return building;
+}
+
 void SD_BuildLocalTiccmd(int local, ticcmd_t *cmd, int maketic)
 {
     const int p = SD_PLAYER(local);
@@ -256,6 +262,12 @@ void SD_BuildLocalTiccmd(int local, ticcmd_t *cmd, int maketic)
     }
     else
     {
+        // [sharedoom] splitscreen touch: this player's own controls (src/input/touch.js)
+        if (SD_TouchTakeCycle(local))
+        {
+            pads[local].cycle = 1;
+        }
+        SD_ApplyTouchLocal(local, cmd);
         ApplyPad(local, cmd);
     }
     cmd->consistancy = consistancy[p][maketic % BACKUPTICS];
@@ -402,6 +414,11 @@ boolean SD_TouchAutomap(int on)
 SD_EXPORT void sharedoom_local_keyboard(int local)
 {
     keyboard_local = local;
+}
+
+int SD_KeyboardLocal(void) // [sharedoom] sd_online.c
+{
+    return keyboard_local;
 }
 
 SD_EXPORT void sharedoom_local_name(int local, const char *name)

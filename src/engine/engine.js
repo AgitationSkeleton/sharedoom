@@ -250,6 +250,14 @@ export class Engine {
   /** 1 use, 2 weapon (arg), 3 attack, 4 next weapon, 5 auto-use (arg), 6 jump held (arg) */
   touchPress(what, arg = 0) { if (this.running) this.mod._sharedoom_touch_press(what, arg); }
   automap(on) { if (this.running) this.mod._sharedoom_automap(on ? 1 : 0); }
+  /** Splitscreen touch: which local player's touch set the touch calls above change (sd_touch.c). */
+  touchSelect(local) { if (this.running) this.mod._sharedoom_touch_select?.(local); }
+  /** status() for one local player: its own player and automap (sharedoom_seat_status). */
+  seatStatus(local) {
+    if (!this.mod._sharedoom_seat_status) return this.status();
+    const p = this.mod._sharedoom_seat_status(local) >> 2;
+    return this.mod.HEAP32.subarray(p, p + 32);
+  }
   automapTouch(dx, dy, zoom) { if (this.running) this.mod._sharedoom_automap_touch(dx, dy, zoom); }
 
   // ---- local players: splitscreen, gamepads (engine/src/doom/sd_local.c) ---
@@ -261,6 +269,8 @@ export class Engine {
   playerName(slot, name) { if (this.running) this.mod.ccall('sharedoom_player_name', null, ['number', 'string'], [slot, name]); }
   /** Two players: side by side instead of top and bottom. */
   splitSide(on) { if (this.running) this.mod._sharedoom_split_side(on ? 1 : 0); }
+  /** Two players "Facing": player 2's view turned 180 degrees (on top in top and bottom). */
+  splitFacing(on) { if (this.running) this.mod._sharedoom_split_facing?.(on ? 1 : 0); }
   /** A local player's gamepad, per tic: ticcmd move units, angleturn, lookdir. */
   padAxes(local, forward, side, turn, look) { if (this.running) this.mod._sharedoom_pad_axes(local, forward, side, turn, look); }
   /** Held buttons: 1 attack, 2 use, 4 jump. */

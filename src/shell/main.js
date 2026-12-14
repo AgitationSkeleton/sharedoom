@@ -35,6 +35,7 @@ import { initRecords } from './records.js';
 import { buildStandins, DOOM1_GAMES, DOOM2_GAMES } from '../wad/randopool.js';
 import { Saver } from './saver.js';
 import { library, iwadGame, engineFile } from '../wads/library.js';
+import { isAndroidApp } from '../offline/native.js';
 import { IWAD_KINDS } from '../wads/identify.js';
 
 const host = document.getElementById('game');
@@ -73,7 +74,7 @@ const touch = new TouchControls(host, {
   wads: () => app.gameWads,
   smallText: (s, opt) => app.themeData?.smallText(s, opt),
   onMenu: () => pause(),
-  onScoreboard: () => app.scoreboard.toggle(0),
+  onScoreboard: (local) => app.scoreboard.toggle(local ?? 0),   // (splitscreen touch: that player's board)
   sound: uiSound,
   saveLayout: (layout) => update({ touchLayout: layout }),
 });
@@ -81,11 +82,21 @@ app.touch = touch;
 app.scoreboard = new Scoreboard(app, { settings: () => settings });   // F1 / a bound pad button during a game
 app.releaseInput = () => input?.releaseAll();
 
+// Phones and tablets: a keyboard and mouse can be plugged in (USB, Bluetooth) and play as on a
+// computer, beside the touch controls. Keys always reach the game; the mouse takes pointer lock
+// when it is clicked (which hides touch controls shown only because the screen is a touch one,
+// until the next touch), and a game never waits for a lock there (Android's WebView may have none).
+const MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || isAndroidApp();
+host.addEventListener('pointerdown', (e) => {
+  app.lastPointer = e.pointerType;
+  if (e.pointerType === 'mouse' && app.state === 'game' && touch.active && !touch.seats && !app.saver && settings.touchControls === 'auto') touch.setActive(false);
+}, { capture: true });
+
 const input = new DesktopInput(host, {
   engine: () => app.engine,
-  playing: () => app.state === 'game' && !touch.active && !app.saver,   // (the screensaver takes no input)
+  playing: () => app.state === 'game' && !app.saver,   // (the screensaver takes no input)
   keymap: () => app.keymap,
-  noLock: () => TEST || touch.active,
+  noLock: () => TEST || (touch.active && app.lastPointer !== 'mouse'),
   onEscape: () => pause(),
   chat: (e, down) => !!app.chatKey?.(e, down),       // online chat (src/online/session.js)
   shellAction: (id, down, code) => shellAction(id, down, code),
@@ -98,7 +109,7 @@ const input = new DesktopInput(host, {
     // menu and, in the browser, ends a pointer lock just taken; that waits for a click instead
     // of pausing again)
     if (!error && !intentional && app.hadLock && performance.now() - resumedAt > 800) pause();
-    else setNeedLock(true);
+    else if (!MOBILE) setNeedLock(true);   // (phones: play on with the keys; a click tries again)
   },
 });
 
@@ -318,12 +329,43 @@ async function runSaverLevel(roll, args) {
 }
 
 // Splitscreen (screens-local.js localStart): 2-4 players on this screen.
-// Keyboard and mouse, touch (player 1) or a gamepad per player.
+// Keyboard and mouse, touch or a gamepad per player. Every touch player has a whole set of
+// touch controls in their own view (TouchControls.startSplit), with their own touch set in the
+// engine (sd_touch.c), so the keyboard player need not be one of them.
 function configureLocal(eng, local) {
-  const kbd = local.devices.indexOf('kbd');
-  eng.localKeyboard(kbd >= 0 ? kbd : local.devices[0] === 'touch' ? 0 : -1);
+  eng.localKeyboard(local.devices.indexOf('kbd'));
   eng.splitSide(local.side);
+  eng.splitFacing(!!local.facing);
   local.names.forEach((n, i) => eng.localName(i, n));
+}
+
+/**
+ * A splitscreen player's view in the touch layer, in CSS pixels: the engine's frame (SDL's
+ * letterbox, sharedoom_frame_rect) divided as sd_split.c ViewRect divides it.
+ */
+function viewRect(i, local) {
+  const W = host.clientWidth, H = host.clientHeight;
+  let fx = 0, fy = 0, fw = W, fh = H;
+  const eng = app.engine, m = eng?.running ? eng.mod : null;
+  const fp = m?._sharedoom_frame_rect ? m._sharedoom_frame_rect() >> 2 : 0;
+  if (fp) {
+    const f = m.HEAP32.subarray(fp, fp + 6);
+    if (f[2] && f[4] && f[5]) { const kx = W / f[4], ky = H / f[5]; fx = f[0] * kx; fy = f[1] * ky; fw = f[2] * kx; fh = f[3] * ky; }
+  }
+  const n = local.devices.length;
+  let x = 0, y = 0, w = 1, h = 1;
+  if (n === 2 && local.side) { x = i ? 0.5 : 0; w = 0.5; }
+  else if (n === 2) { y = (local.facing ? !i : i) ? 0.5 : 0; h = 0.5; }   // (Facing: player 2 on top)
+  else if (n === 3) { h = 0.5; if (i) { y = 0.5; w = 0.5; x = i === 2 ? 0.5 : 0; } }
+  else if (n === 4) { x = i & 1 ? 0.5 : 0; y = i & 2 ? 0.5 : 0; w = h = 0.5; }
+  return { x: fx + x * fw, y: fy + y * fh, width: w * fw, height: h * fh };
+}
+
+/** Touch controls for a splitscreen game's touch players (none: off). */
+function startLocalTouch(local) {
+  const seats = local.devices.flatMap((d, i) => (d === 'touch' ? [i] : []));
+  if (!seats.length) { touch.stop(); return; }
+  touch.startSplit(seats.map((i) => ({ local: i, rect: () => viewRect(i, local), flip: !!local.facing && i === 1 })));
 }
 
 app.startLocal = async (local) => {
@@ -338,7 +380,7 @@ app.startLocal = async (local) => {
   if (!eng) return;
   configureLocal(eng, local);
   app.gameWads = new WadStack([new Wad(await iwadFor(iwad, null, files, standins)), ...(await Promise.all(files.map(wad)))]);
-  if (local.devices[0] === 'touch') { touch.start(); touch.setActive(true); } else touch.stop();
+  startLocalTouch(local);
   pads.start(local.devices.map((d) => (d.startsWith('pad') ? Number(d.slice(3)) : null)));
   app.hadLock = false;
   if (app.mouse) askLock();
@@ -504,6 +546,7 @@ app.swapAssets = async () => {
     : { iwad, files, args, standins });   // no save (e.g. a skirmish, splitscreen): the same game from its start
   if (!next) return;
   if (local) configureLocal(next, local);
+  if (touch.active) touch.setActive(true);     // (the new engine's touch sets: on again)
   app.gameWads = new WadStack([new Wad(await iwadFor(iwad, null, files, standins)), ...(await Promise.all(files.map(wad)))]);
   next.setPaused(wasPaused);
 };
@@ -535,7 +578,7 @@ app.startSaved = async (iwad, files, { slot, bytes, args, ep = null }) => {
 function askLock() {
   if (TEST) return;
   input.lock();
-  setTimeout(() => { if (app.state === 'game' && !input.locked) setNeedLock(true); }, 300);
+  setTimeout(() => { if (app.state === 'game' && !input.locked && !MOBILE) setNeedLock(true); }, 300);
 }
 
 function setNeedLock(on) {

@@ -5,9 +5,9 @@
 // It also counts rooms made per address, so that nobody can make thousands.
 //
 //   GET /lobbies[?q=text]   {rooms: [{code, name, hostName, game: {iwad, episode, map, mapName, mode,
-//                           wads}, players (humans and bots), maxPlayers, inGame, access, customWads,
+//                           wads}, players (people only), bots, maxPlayers, inGame, access, customWads,
 //                           country, hostRtt, created, ...}]}
-// Full rooms are listed too (players === maxPlayers). q filters on the server: every word must
+// Full rooms are listed too (players === maxPlayers; bots never fill a room). q filters on the server: every word must
 // appear in the room's name, the host's name or its game (IWAD, map, mode, WAD titles).
 
 import { DurableObject } from 'cloudflare:workers';

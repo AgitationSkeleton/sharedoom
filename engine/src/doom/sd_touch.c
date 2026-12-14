@@ -33,7 +33,11 @@ int SD_ST_Palette(void); // st_stuff.c
 // iOS clamps touch movement to its TURBOTHRESHOLD (0x32), Doom's run speed.
 #define TOUCH_MAXMOVE 0x32
 
-static struct
+// [sharedoom] One set per local player: splitscreen can give every player
+// their own touch controls in their own part of the screen (src/input/touch.js
+// TouchSplit). The shell picks the set with sharedoom_touch_select; single
+// player and the keyboard player use set 0 unless told otherwise.
+typedef struct
 {
     int active;          // touch controls in use this game
     int forward, side;   // continuous, per tic
@@ -46,7 +50,20 @@ static struct
     int cycle;           // latched "next weapon"
     int autouse;         // auto-use setting
     int look_accum;      // one-shot lookdir (swipe look), cleared every tic
-} touch = { 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 1, 0 };
+} touch_t;
+
+static touch_t touches[MAXPLAYERS] = {
+    { 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 1, 0 }, { 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 1, 0 },
+    { 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 1, 0 }, { 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 1, 0 },
+};
+static int selected;             // the set the shell's calls below go to
+#define touch (touches[selected])
+
+// [sharedoom] the local player (0-3) whose touch set the next calls change
+SD_EXPORT void sharedoom_touch_select(int local)
+{
+    selected = local >= 0 && local < MAXPLAYERS ? local : 0;
+}
 
 SD_EXPORT void sharedoom_touch_active(int on) { touch.active = on; }
 
@@ -77,11 +94,25 @@ SD_EXPORT void sharedoom_touch_press(int what, int arg)
     }
 }
 
+#undef touch
+
+// A local player's latched "next weapon" (taken: cleared).
+int SD_TouchTakeCycle(int local)
+{
+    int c;
+
+    if (local < 0 || local >= MAXPLAYERS)
+    {
+        return 0;
+    }
+    c = touches[local].cycle;
+    touches[local].cycle = 0;
+    return c;
+}
+
 int SD_TouchCycle(void)
 {
-    int c = touch.cycle;
-    touch.cycle = 0;
-    return c;
+    return SD_TouchTakeCycle(SD_BuildingLocal());
 }
 
 //
@@ -130,12 +161,13 @@ static int Clamp(int v, int lim)
     return v > lim ? lim : v < -lim ? -lim : v;
 }
 
-void SD_ApplyTouch(ticcmd_t *cmd)
+// Merge local player `local`'s touch set into the ticcmd for `player`.
+static void ApplyTouch(int local, player_t *player, ticcmd_t *cmd)
 {
-    player_t *player = &players[consoleplayer];
+    touch_t *const t = &touches[local];
     boolean use;
 
-    if (!touch.active)
+    if (!t->active)
     {
         return;
     }
@@ -143,48 +175,49 @@ void SD_ApplyTouch(ticcmd_t *cmd)
     if (gamestate != GS_LEVEL)
     {
         // at intermissions, all taps equal attack
-        if (touch.attack)
+        if (t->attack)
         {
             cmd->buttons |= BT_ATTACK;
         }
-        touch.attack = touch.use = 0;
-        touch.weapon = -1;
-        touch.turn_accum = touch.look_accum = 0;
+        t->attack = t->use = 0;
+        t->weapon = -1;
+        t->turn_accum = t->look_accum = 0;
         return;
     }
-    touch.attack = 0;
+    t->attack = 0;
 
-    // no movement while the automap is up (drags pan the map instead)
-    if (automapactive)
+    // no movement while the automap is up (drags pan the map instead;
+    // splitscreen: this player's own automap)
+    if (SD_LocalGame() ? sd_views[local].automap : automapactive)
     {
-        touch.use = 0;
-        touch.turn_accum = touch.look_accum = 0;
+        t->use = 0;
+        t->turn_accum = t->look_accum = 0;
         return;
     }
 
     // dead: only the respawn button, which is a use
     if (player->playerstate == PST_DEAD)
     {
-        if (touch.use)
+        if (t->use)
         {
             cmd->buttons |= BT_USE;
         }
-        touch.use = 0;
-        touch.turn_accum = touch.look_accum = 0;
+        t->use = 0;
+        t->turn_accum = t->look_accum = 0;
         return;
     }
 
-    cmd->forwardmove = Clamp(cmd->forwardmove + touch.forward, TOUCH_MAXMOVE);
-    cmd->sidemove = Clamp(cmd->sidemove + touch.side, TOUCH_MAXMOVE);
-    cmd->angleturn += touch.turn + touch.turn_accum;
-    touch.turn_accum = 0;
+    cmd->forwardmove = Clamp(cmd->forwardmove + t->forward, TOUCH_MAXMOVE);
+    cmd->sidemove = Clamp(cmd->sidemove + t->side, TOUCH_MAXMOVE);
+    cmd->angleturn += t->turn + t->turn_accum;
+    t->turn_accum = 0;
     if (player->playerstate == PST_LIVE && crispy->mouselook)
     {
-        cmd->lookdir += touch.look_accum;
+        cmd->lookdir += t->look_accum;
     }
-    touch.look_accum = 0;
+    t->look_accum = 0;
 
-    if (touch.fire)
+    if (t->fire)
     {
         cmd->buttons |= BT_ATTACK;
     }
@@ -192,8 +225,8 @@ void SD_ApplyTouch(ticcmd_t *cmd)
     // A tap uses; with auto-use, a usable line in front presses use by
     // itself and a tap briefly cancels it (works around bad auto-uses).
     // (Keyboard and mouse use keep working as before.)
-    use = touch.use;
-    if (touch.autouse && SD_TestUseLines(player))
+    use = t->use;
+    if (t->autouse && SD_TestUseLines(player))
     {
         use = !use;
     }
@@ -201,11 +234,11 @@ void SD_ApplyTouch(ticcmd_t *cmd)
     {
         cmd->buttons |= BT_USE;
     }
-    touch.use = 0;
+    t->use = 0;
 
-    if (touch.weapon >= 0 && touch.weapon < NUMWEAPONS)
+    if (t->weapon >= 0 && t->weapon < NUMWEAPONS)
     {
-        int w = touch.weapon;
+        int w = t->weapon;
         // The ticcmd carries weapons 0-7; the super shotgun is reached
         // through the shotgun, as with Doom's own "3" key.
         if (w == wp_supershotgun)
@@ -215,7 +248,22 @@ void SD_ApplyTouch(ticcmd_t *cmd)
         cmd->buttons &= ~BT_WEAPONMASK;
         cmd->buttons |= BT_CHANGE | (w << BT_WEAPONSHIFT);
     }
-    touch.weapon = -1;
+    t->weapon = -1;
+}
+
+// G_BuildTiccmd: the player being built (the keyboard player in splitscreen).
+void SD_ApplyTouch(ticcmd_t *cmd)
+{
+    ApplyTouch(SD_BuildingLocal(), &players[consoleplayer], cmd);
+}
+
+// sd_local.c: a splitscreen player without the keyboard.
+void SD_ApplyTouchLocal(int local, ticcmd_t *cmd)
+{
+    if (local >= 0 && local < MAXPLAYERS)
+    {
+        ApplyTouch(local, &players[SD_PLAYER(local)], cmd);
+    }
 }
 
 //
@@ -223,14 +271,13 @@ void SD_ApplyTouch(ticcmd_t *cmd)
 //
 static int status[32];
 
-SD_EXPORT int *sharedoom_status(void)
+static int *Status(player_t *p, int automap)
 {
-    player_t *p = &players[consoleplayer];
     int i;
 
     memset(status, 0, sizeof(status));
     status[0] = gamestate;
-    status[1] = automapactive;
+    status[1] = automap;
     status[2] = menuactive;
     status[3] = demoplayback;
     status[4] = usergame;
@@ -261,6 +308,22 @@ SD_EXPORT int *sharedoom_status(void)
     status[30] = gameskill;     // [sharedoom] the shell's save metadata
     status[31] = SD_ST_Palette(); // the screen palette (0 normal, 1-8 red, 9-12 pickup, 13 radsuit)
     return status;
+}
+
+SD_EXPORT int *sharedoom_status(void)
+{
+    return Status(&players[consoleplayer], automapactive);
+}
+
+// [sharedoom] The same for one local player (splitscreen touch controls): its
+// own player and its own automap.
+SD_EXPORT int *sharedoom_seat_status(int local)
+{
+    if (!SD_LocalGame() || local < 0 || local >= sd_local.count)
+    {
+        return sharedoom_status();
+    }
+    return Status(&players[SD_PLAYER(local)], sd_views[local].automap);
 }
 
 SD_EXPORT void sharedoom_automap_touch(float dx, float dy, float zoom)

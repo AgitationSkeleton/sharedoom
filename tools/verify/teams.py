@@ -90,7 +90,7 @@ async () => {
   s = t.ts();
   r.board = { teams: b.teams, scores: b.teamScores, players: b.players.map(p => ({ team: p.team, frags: p.frags, on: p.fragsOn })) };
   r.status = { scores: s.slice(12, 16), player: s.slice(20, 24) };
-  r.hits = s.slice(60, 62);   // hits on teammates: let through (barrels, telefrags), stopped
+  r.hits = s.slice(60, 62);   // hits on teammates: let through (telefrags), stopped (barrels too)
   r.teamkills = b.players.reduce((n, p, i) => n + p.fragsOn.reduce((m, f, q) => m + (q !== i && b.players[q].team === p.team ? f : 0), 0), 0);
   r.frags = b.players.reduce((n, p, i) => n + p.fragsOn.reduce((m, f, q) => m + (q !== i ? f : 0), 0), 0);
   return r;
@@ -359,7 +359,7 @@ def local_tests(page, only):
         check('damage between teams', all(x > 0 for x in r['foe']), r['foe'])
         b = r['board']
         check('the bots fight: frags scored', r['frags'] > 0, r['frags'])
-        check('teamkills only by barrels or telefrags (the exceptions); other hits on teammates stopped',
+        check('teamkills only by telefrags (the exception); other hits on teammates stopped, barrels too',
               r['teamkills'] == 0 or r['hits'][0] > 0, f"teamkills {r['teamkills']}, hits let through / stopped {r['hits']}")
         sums = [sum(p['frags'] for p in b['players'] if p['team'] == tm) for tm in (0, 1)]
         check('team scores are their players\' frags', b['teams'] == 1 and b['scores'][:2] == sums and r['status']['scores'][:2] == sums,

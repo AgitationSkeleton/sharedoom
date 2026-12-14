@@ -31,8 +31,8 @@ boolean SD_Teammates(int a, int b);     // two different players on one team
 int     SD_TeamScore(int team);         // frags, or captures in CTF
 int     SD_PlayerScore(int player);     // one player's part of it
 boolean SD_TeamPlaying(int team);       // anybody in the game on it
-extern int sd_teamhits[2];              // tests: hits on teammates let through (barrels,
-                                        // telefrags) and stopped (no friendly fire)
+extern int sd_teamhits[2];              // tests: hits on teammates let through (telefrags)
+                                        // and stopped (no friendly fire, barrels included)
 
 // hooks (each called from one spot, marked [sharedoom] there)
 void    SD_TeamColor(mobj_t *mo, int player);       // P_SpawnPlayer

@@ -7,7 +7,8 @@
 //   ?server=URL  another server (tests)
 //   ?test&fakeroom   (tests only) a fake room client, tools/verify/fakeroom.js
 
-import { iwadInfo, PWADS } from './catalog.js';
+import { iwadInfo } from './catalog.js';
+import { wadBytes } from '../storage/wads.js';
 import { settings, update } from './settings.js';
 import { play, sfxGain } from './sound.js';
 import { Online, serverRoot, reasonText, cleanCode, CODE_RE } from '../online/net.js';
@@ -17,9 +18,8 @@ import { wadsTab } from './screens-wads.js';
 import { lobbyScreen, slotsOf } from './lobby/lobby.js';
 import { findGameScreen } from './lobby/findgame.js';
 import { chocoScreens } from './screens-choco.js';
-import { splitscreenAvailable } from './screens-local.js';
 import { assets, PLAYER_RAMPS } from './lobby/assets.js';
-import { makeGame, finishGame, describeGame, gameTitle, chatSound, netArgs, ACCESS } from './lobby/game.js';
+import { makeGame, finishGame, describeGame, gameTitle, chatSound, netArgs, stockWads, ACCESS } from './lobby/game.js';
 
 export { describeGame, netArgs };
 
@@ -51,15 +51,14 @@ function saveDraft(d) {
   try { localStorage.setItem(HOST_KEY, JSON.stringify(keep)); } catch (e) { /* private mode */ }
 }
 
-// PWADs every page ships (LIMEWAR): never downloaded, always had
-const BUNDLED_FILES = new Set(PWADS.flatMap((p) => p.episodes.flatMap((e) => e.files || [])).map((f) => f.toLowerCase()));
-const isBundled = (w) => !!w.bundled || BUNDLED_FILES.has(String(w.name || '').toLowerCase());
-
-const libraryHave = (room = null) => {
+// What this page has for a room's game: the library's files, and the game's WADs this page
+// ships itself (stock: LIMEWAR, or the host's own copy of it), which are never downloaded or
+// waited for (lobby/game.js stockWads). Resolves.
+const libraryHave = async (game = null) => {
+  const stock = await stockWads(game?.wads);
   try {
-    const bundled = (room?.game?.wads || []).filter((w) => isBundled(w) && w.sha1).map((w) => w.sha1);
-    return { iwads: library.list({ kind: 'iwad' }).map((e) => e.sha1), wads: [...library.list({ kind: 'pwad' }).map((e) => e.sha1), ...bundled] };
-  } catch (e) { return { iwads: [], wads: [] }; }
+    return { iwads: library.list({ kind: 'iwad' }).map((e) => e.sha1), wads: [...new Set([...library.list({ kind: 'pwad' }).map((e) => e.sha1), ...stock.keys()])] };
+  } catch (e) { return { iwads: [], wads: [...stock.keys()] }; }
 };
 
 export function onlineScreens(app, S) {
@@ -152,7 +151,7 @@ export function onlineScreens(app, S) {
       { type: 'action', label: 'Join by code', run: () => { ui.status = ''; app.menu.push(joinScreen()); } },
       { type: 'action', label: 'Find game', run: () => { ui.status = ''; app.menu.push(ui.findScreen = findGameScreen(finder)); } },
       { type: 'action', label: 'Chocolate Doom Servers', id: 'choco-servers', run: () => choco.open() },
-      ...(splitscreenAvailable() ? [{ type: 'action', label: 'Splitscreen', run: () => app.menu.push(S.splitscreen()) }] : []),
+      { type: 'action', label: 'Splitscreen', run: () => app.menu.push(S.splitscreen()) },   // (phones too: touch players)
     ],
   });
 
@@ -313,6 +312,9 @@ export function onlineScreens(app, S) {
       if (pop) app.menu.pop();                 // (back to Multiplayer)
     },
     copyLink: () => copyLink(),
+    // the main menu's Options, over the lobby; Back returns to it. The host's room takes on what
+    // changed there (the Doom 1 look and music go into the room's game)
+    options: () => app.menu.push({ ...S.options(), onBack: () => { if (net.isHost && net.room) pushGame(); return true; } }),
     kick: (m) => app.menu.push(kickScreen(m)),
     openWads: () => app.menu.push(wadsTab(app.menu, {
       mode: 'lobby',
@@ -365,7 +367,9 @@ export function onlineScreens(app, S) {
   }
 
   // ---- actions ---------------------------------------------------------------------------------
-  const who = (password) => ({ name: settings.name, password: password || undefined, players: ui.localPlayers || 1, have: libraryHave() });
+  // (the room's game, when known before joining: its stock WADs go in the hello, so the room
+  // never counts this page as getting them)
+  const who = async (password, game = null) => ({ name: settings.name, password: password || undefined, players: ui.localPlayers || 1, have: await libraryHave(game) });
 
   function showLobby() {
     ui.status = '';
@@ -384,7 +388,7 @@ export function onlineScreens(app, S) {
       const code = await net.create({ name: d.name, access: d.access, password: d.password || undefined, game, botQuota: ui.draft.botQuota });
       ui.password = d.password;
       ui.access = d.access;
-      await net.join(code, who(d.password));
+      await net.join(code, await who(d.password, game));
       entered();
     } catch (e) {
       setStatus(why(e.message));
@@ -409,7 +413,7 @@ export function onlineScreens(app, S) {
         return;
       }
       ui.access = null;
-      await net.join(code, who(password));
+      await net.join(code, await who(password, info.game));
       entered();
     } catch (e) {
       const reason = e.message;
@@ -426,10 +430,12 @@ export function onlineScreens(app, S) {
   function entered() {
     ui.chat = [];
     ui.knownCode = null;
+    lastHave = '';
     if (net.isHost) {
       ui.draft = { ...ui.draft, game: net.room.game ? makeGame(net.room.game) : ui.draft.game, botQuota: net.room.botQuota ?? ui.draft.botQuota };
       ui.draft.game.wads = net.room.game?.wads || ui.draft.game.wads;
-      net.serveWads?.((sha1) => library.shareable(sha1));
+      // (the library's PWADs; and the room's stock WADs, for a page whose own copy differs)
+      net.serveWads?.(async (sha1) => (await library.shareable(sha1)) || stockBytes(sha1));
     }
     ui.customAsking = false;
     showLobby();
@@ -437,26 +443,37 @@ export function onlineScreens(app, S) {
     getWads();
   }
 
-  // what this page has, bundled PWADs of the room's game included (the room checks before a start)
+  async function stockBytes(sha1) {
+    const file = (await stockWads(net.room?.game?.wads)).get(sha1);
+    return file ? wadBytes(file) : null;
+  }
+
+  // what this page has, the stock WADs of the room's game included (the room checks before a
+  // start). Kept in the hello too (net.setHave), so a connection that drops and comes back says
+  // the same; sent again whenever it changes, and once in every room (entered).
   let lastHave = '';
-  function sendHave() {
-    const have = libraryHave(net.room);
-    const key = JSON.stringify(have);
+  async function sendHave() {
+    const room = net.room;
+    const have = await libraryHave(room?.game);
+    if (net.room !== room && net.room?.code !== room?.code) return;
+    const key = (room?.code || '') + JSON.stringify(have);
     if (key === lastHave) return;
     lastHave = key;
-    if (net.have) net.have(have); else net.send({ type: 'have', ...have });
+    if (net.setHave) net.setHave(have); else if (net.have) net.have(have); else net.send({ type: 'have', ...have });
   }
 
   async function getWads() {
     if (needsCustomOk(net.room)) return;        // (not before the player accepts them)
-    const refs = (net.room?.game?.wads || []).filter((w) => !isBundled(w) && !library.has(w.sha1));
-    if (!refs.length) { sendHave(); return; }
+    const wads = net.room?.game?.wads || [];
+    const stock = await stockWads(wads);
+    const refs = wads.filter((w) => !stock.has(w.sha1) && !library.has(w.sha1));
+    if (!refs.length) { await sendHave(); return; }
     ui.progress = `Getting ${refs.length} WAD${refs.length > 1 ? 's' : ''}...`;
     rerender();
     try {
       await library.ensure(refs, { fromPeer: (sha1) => net.requestWad(sha1), temporary: true });
       ui.progress = '';
-      sendHave();
+      await sendHave();
     } catch (e) {
       ui.progress = '';
       ui.status = why('wads');

@@ -7,7 +7,7 @@
 // The thumbnail is the map's automap when the game is curated (a bundled IWAD, catalog
 // PWADs); otherwise, or until it loads, the TITLEPIC of the closest bundled IWAD. Above the
 // list: a live search, a room code with Join, and Refresh. GET /lobbies entries (net branch):
-// { code, name, hostName, country, hostRtt, players, maxPlayers, access, inGame, customWads,
+// { code, name, hostName, country, hostRtt, players, humans, bots, maxPlayers, access, inGame, customWads,
 //   game: { iwad, episode, map, mapName, mode, wads } }.
 
 import { clone } from '../theme.js';
@@ -174,7 +174,8 @@ export function findGameScreen(F) {
 
   function row(r) {
     const max = r.maxPlayers || 4;
-    const players = r.players ?? 0;
+    // people only: a bot gives its slot to a player who joins (older servers counted bots in players)
+    const players = r.humans ?? r.players ?? 0;
     const isFull = players >= max;
     return {
       type: 'custom', cls: 'room-row', room: r.code, full: isFull,
@@ -210,6 +211,7 @@ export function findGameScreen(F) {
         tags.className = 'rtags';
         if (r.customWads) { const c = txt('Custom WADs', 'red'); c.classList.add('custom-tag'); tags.append(c); }
         if (r.inGame ?? r.phase === 'playing') tags.append(txt('In game', 'gold'));
+        if (r.bots > 0) { const b = txt(`${r.bots} bot${r.bots > 1 ? 's' : ''}`, 'gray'); b.classList.add('bots-tag'); tags.append(b); }
         if (r.access === 'password') tags.append(txt('Password', 'gray'));
         else if (r.access === 'invite') tags.append(txt('Invite', 'gray'));
         side.append(count, net2, tags);

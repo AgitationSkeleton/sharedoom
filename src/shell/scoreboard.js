@@ -117,8 +117,10 @@ export class Scoreboard {
       const p = m._sharedoom_view_geometry(view) >> 2;
       const g = m.HEAP32.subarray(p, p + 16);
       const kx = frame.w / (g[13] || 1), ky = frame.h / (g[14] || 1);
-      return { view, x: Math.round(frame.x + g[0] * kx), y: Math.round(frame.y + g[1] * ky),
-        w: Math.round(g[2] * kx), h: Math.round((g[3] - g[5]) * ky) };
+      // (Facing: player 2's view is drawn turned 180 degrees, its status bar on top: so is its board)
+      const flip = view === 1 && n === 2 && !!this.app.current?.local?.facing;
+      return { view, x: Math.round(frame.x + g[0] * kx), y: Math.round(frame.y + (g[1] + (flip ? g[5] : 0)) * ky),
+        w: Math.round(g[2] * kx), h: Math.round((g[3] - g[5]) * ky), flip };
     });
   }
 
@@ -237,6 +239,7 @@ export class Scoreboard {
       wrap.className = 'sbview' + (sp.whole ? ' whole' : '');
       wrap.dataset.view = sp.view;
       Object.assign(wrap.style, { left: sp.x + 'px', top: sp.y + 'px', width: sp.w + 'px', height: sp.h + 'px' });
+      if (sp.flip) wrap.style.transform = 'rotate(180deg)';
       out.push(wrap);
     }
     this.el.replaceChildren(...out);

@@ -15,6 +15,7 @@
 #include "g_game.h"
 #include "p_local.h"
 #include "d_loop.h"
+#include "m_misc.h"
 #include "sd_bots.h"
 #include "sd_game.h"
 #include "sd_online.h"
@@ -97,8 +98,9 @@ boolean SD_ItemMayRespawn(mapthing_t *mthing)
 }
 
 // Co-op and team games without friendly fire: teammates can't hurt each
-// other, except by telefrag and barrels (a teleporting player never ends up
-// inside another).
+// other, barrels a teammate set off included (SD_BarrelBlame: the barrel's
+// blast counts as the player's), except by telefrag (a teleporting player
+// never ends up inside another). One's own damage stays.
 boolean SD_DamageAllowed(mobj_t *target, mobj_t *inflictor, mobj_t *source, int damage)
 {
     if (sd_rules.friendlyfire || !netgame || (deathmatch && !SD_Teams()))
@@ -107,13 +109,50 @@ boolean SD_DamageAllowed(mobj_t *target, mobj_t *inflictor, mobj_t *source, int 
         return true;
     if (deathmatch && !SD_Teammates(source->player - players, target->player - players))
         return true;
-    if (damage >= 1000 || (inflictor && inflictor->type == MT_BARREL))
+    if (damage >= 1000)
     {
         sd_teamhits[0]++;   // (a count for tests only)
         return true;
     }
     sd_teamhits[1]++;
     return false;
+}
+
+// A barrel a player sets off (shot, or caught in another barrel's blast that
+// player set off) explodes as that player's: its blast's source (A_Explode:
+// the barrel's target) is the player, so the friendly fire rule and the frags
+// see who did it. Vanilla only remembers a shooter whose hit the barrel
+// survived. Netgames only, never in a demo (single player and demos as
+// vanilla).
+void SD_BarrelBlame(mobj_t *barrel, mobj_t *source)
+{
+    if (barrel->type == MT_BARREL && source && source->player && netgame && !demoplayback && !demorecording)
+        barrel->target = source;
+}
+
+// Co-op: a key one player picks up is every player's (each gets it, with a
+// short message; the key stays in the map, as vanilla leaves keys in a
+// netgame). Game logic, so every node does the same. Not single player, not
+// deathmatch, never in a demo.
+void SD_ShareCard(player_t *player, int card)
+{
+    static const char *const names[NUMCARDS] = {
+        "blue keycard", "yellow keycard", "red keycard", "blue skull key", "yellow skull key", "red skull key" };
+    static char text[MAXPLAYERS][40];
+    int p;
+
+    if (!netgame || deathmatch || demoplayback || demorecording || card < 0 || card >= NUMCARDS)
+        return;
+    for (p = 0; p < MAXPLAYERS; p++)
+    {
+        player_t *q = &players[p];
+        if (!playeringame[p] || q == player || q->cards[card])
+            continue;
+        q->cards[card] = true;
+        q->bonuscount += 6;         // (p_inter.c BONUSADD: the pickup flash)
+        M_snprintf(text[p], sizeof(text[p]), "Your team has the %s.", names[card]);
+        q->message = text[p];
+    }
 }
 
 // A death of one's own making counts against the victim (vanilla) unless
@@ -422,6 +461,10 @@ SD_EXPORT int *sharedoom_game_status(void)
         s[7] = players[p].readyweapon;
     }
     gstatus[48] = sd_rules.mapset[0];
+    {
+        extern int sd_wipes;
+        gstatus[49] = sd_wipes;     // screen wipes started (d_main.c D_Display)
+    }
     return gstatus;
 }
 

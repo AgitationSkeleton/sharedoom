@@ -37,6 +37,8 @@
 #include "p_local.h" // [crispy] MLOOKUNIT
 #include "r_local.h"
 #include "sd_online.h" // [sharedoom] SD_OnlineTurnAhead
+#include "sd_bots.h" // [sharedoom] sd_isbot
+#include "sd_saver.h" // [sharedoom] sd_saver
 #include "i_timer.h" // [sharedoom] I_GetFracRealTime
 #include "r_sky.h"
 #include "st_stuff.h" // [crispy] ST_refreshBackground()
@@ -1028,7 +1030,10 @@ static inline boolean CheckLocalView(const player_t *player)
     // Don't use localview if a demo is playing.
     !demoplayback &&
     // Don't use localview during a netgame (single-player only).
-    !netgame
+    !netgame &&
+    // [sharedoom] nor for a bot (the screensaver's): its turning is all in its
+    // thing's angle, which only the interpolation below draws between tics
+    !sd_isbot[player - players]
   );
 }
 
@@ -1037,6 +1042,41 @@ static inline boolean CheckLocalView(const player_t *player)
 // R_SetupFrame
 //
 int sd_framesdrawn; // [sharedoom] sd_net.c
+
+// [sharedoom] The screensaver's camera: a bot aims in sharp per-tic turns (up to 12 degrees a
+// tic, its target and aim error changing at once), which drawn as they are make the watched view
+// shake. Its drawn angle follows the interpolated one through a short low-pass (time constant
+// SAVER_TAU ms) on the display's own clock. Only the picture: the game, and so demos and netgames,
+// never see it. A new bot followed, a teleport or a long pause takes the angle as it is.
+#define SAVER_TAU 60.0
+static angle_t SaverCamera(const player_t *player, angle_t angle)
+{
+    static angle_t shown;
+    static int lastms = -1, lastplayer = -1, lastlevel = -1;
+    int ms, dt, diff;
+
+    if (!sd_saver)
+    {
+        lastms = -1;
+        return angle;
+    }
+    ms = I_GetTimeMS();
+    dt = ms - lastms;
+    diff = (int) (angle - shown);
+    if (lastms < 0 || dt < 0 || dt > 250 || player - players != lastplayer || gamemap != lastlevel
+        || diff > (int) ANG90 || diff < -(int) ANG90)
+    {
+        shown = angle;
+    }
+    else if (dt > 0)
+    {
+        shown += (angle_t) (int) (diff * (1.0 - exp(-dt / SAVER_TAU)));
+    }
+    lastms = ms;
+    lastplayer = player - players;
+    lastlevel = gamemap;
+    return shown;
+}
 
 void R_SetupFrame (player_t* player)
 {		
@@ -1060,6 +1100,7 @@ void R_SetupFrame (player_t* player)
     {
         const boolean use_localview = CheckLocalView(player);
 #ifdef __EMSCRIPTEN__
+        angle_t ahead;
         // [sharedoom] online, own moves ahead of the host: this page's clock
         const fixed_t gamefrac = fractionaltic;
         if (SD_Predicted(player))
@@ -1077,10 +1118,10 @@ void R_SetupFrame (player_t* player)
                                                        localview.ticangle)) + viewangleoffset;
         }
 #ifdef __EMSCRIPTEN__
-        else if (SD_OnlineTurnAhead(player))
+        else if (SD_OnlineOwnView(player, &ahead))
         {
-            // [sharedoom] online: own turning drawn at once (sd_online.c)
-            viewangle = player->mo->angle + SD_OnlineTurnAhead(player) + viewangleoffset;
+            // [sharedoom] online: own turning drawn at once, keys spread over the tic (sd_online.c)
+            viewangle = player->mo->angle + ahead + viewangleoffset;
         }
 #endif
         else
@@ -1107,6 +1148,8 @@ void R_SetupFrame (player_t* player)
         // [crispy] pitch is actual lookdir and weapon pitch
         pitch = player->lookdir / MLOOKUNIT + player->recoilpitch;
     }
+
+    viewangle = SaverCamera(player, viewangle); // [sharedoom]
 
     // [crispy] A11Y
     if (a11y_weapon_flash)

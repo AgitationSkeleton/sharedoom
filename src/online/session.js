@@ -17,13 +17,18 @@ import { iwadById, iwadInfo, episodeById, PWADS } from '../shell/catalog.js';
 import { rulesArgs, slotTeams, isTeamMode, STANDIN_MUTATORS } from '../shell/rules.js';
 import { DOOM1_GAMES } from '../wad/randopool.js';
 import { cleanFileName } from '../wads/identify.js';
+import { stockWads } from '../shell/lobby/game.js';
 
 const KIND = { empty: 0, human: 1, bot: 2 };
 const MAX_BUFFERED = 60000;     // packets kept while our engine starts
 const CHAT_MAX = 120;
 
-/** The PWADs a room's game needs: bundled file names, and library WADs (by WadRef). */
-export function gameWads(game) {
+/**
+ * The PWADs a room's game needs: bundled file names, and library WADs (by WadRef). stock: the
+ * game's WADs this page ships (sha1 -> file, lobby/game.js stockWads): those are its own files,
+ * however the host listed them; without it, bundled names as the host gave them.
+ */
+export function gameWads(game, stock = null) {
   const files = [];
   const refs = [];
   const bundled = (name) => PWADS.flatMap((p) => p.episodes.flatMap((e) => e.files || [])).find((f) => f.toLowerCase() === String(name).toLowerCase());
@@ -32,8 +37,9 @@ export function gameWads(game) {
     files.push(...(p?.episodes[0].files || []));
   } else if (game.wads?.length) {
     for (const w of game.wads) {
-      const f = bundled(w.name) || (w.catalogId && PWADS.find((p) => p.id === w.catalogId)?.episodes[0].files?.[0]);
-      if (f && w.source !== 'upload') files.push(f);
+      const f = stock ? stock.get(w.sha1)
+        : w.source !== 'upload' && (bundled(w.name) || (w.catalogId && PWADS.find((p) => p.id === w.catalogId)?.episodes[0].files?.[0]));
+      if (f) files.push(f);
       else refs.push(w);
     }
   } else if (typeof game.episode === 'string') {
@@ -134,7 +140,7 @@ export class NetSession {
       .filter(Boolean).sort((a, b) => a[0] - b[0]).map(([, i]) => i);
     if (!me.length) return;
     const host = room.host === this.net.you;
-    const { files, refs } = gameWads(game);
+    const { files, refs } = gameWads(game, await stockWads(game.wads));
     let fileEntries = [];
     try {
       fileEntries = await this.libraryWads(refs);

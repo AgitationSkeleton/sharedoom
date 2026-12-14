@@ -1,7 +1,7 @@
 // A room's game (docs/ROUND2.md `room.game`): building it from the host's
 // choices, the choices it allows, and turning it into engine arguments.
 
-import { IWADS, iwadInfo, episodeById, mapsOf, isCommercialMode } from '../catalog.js';
+import { IWADS, PWADS, iwadInfo, episodeById, mapsOf, isCommercialMode } from '../catalog.js';
 import { makeRules, rulesArgs, RULE_DEFAULTS } from '../rules.js';
 import { wadBytes } from '../../storage/wads.js';
 import { settings } from '../settings.js';
@@ -60,19 +60,45 @@ export function withMap(g, map) {
   return m ? { ...g, map: m.map, mapName: m.label.slice(0, 48) } : g;
 }
 
-/** Fill in what needs the files: the sha1 and size of bundled PWADs. */
+/** The sha1 and size of a file this page ships (wads/), worked out once. */
 const sha1s = new Map();
-export async function finishGame(g) {
-  const wads = await Promise.all((g.wads || []).map(async (w) => {
-    if (!w.bundled || w.sha1) return w;
-    if (!sha1s.has(w.bundled)) {
-      sha1s.set(w.bundled, wadBytes(w.bundled).then(async (b) => {
-        const h = await crypto.subtle.digest('SHA-1', b);
-        return { sha1: Array.from(new Uint8Array(h), (x) => x.toString(16).padStart(2, '0')).join(''), size: b.length };
-      }));
-    }
-    return { ...w, ...(await sha1s.get(w.bundled)) };
+export function bundledSha1(file) {
+  if (!sha1s.has(file)) {
+    sha1s.set(file, wadBytes(file).then(async (b) => {
+      const h = await crypto.subtle.digest('SHA-1', b);
+      return { sha1: Array.from(new Uint8Array(h), (x) => x.toString(16).padStart(2, '0')).join(''), size: b.length };
+    }));
+    sha1s.get(file).catch(() => sha1s.delete(file));
+  }
+  return sha1s.get(file);
+}
+
+// Every file this page ships: the add-ons' (LIMEWAR) and the IWADs' (FreeDM, Freedoom, Doom shareware)
+const STOCK_FILES = [...new Set([...PWADS.flatMap((p) => p.episodes.flatMap((e) => e.files || [])), ...IWADS.map((w) => w.file).filter(Boolean)]
+  .map((f) => f.toLowerCase()))];
+const stockName = (name) => String(name || '').split(/[\\/]/).pop().toLowerCase();
+
+/**
+ * A room's WADs this page ships itself (stock): sha1 -> bundled file name. A WAD is stock when
+ * its bytes are one of this page's files (same SHA-1), however the host listed it (the episode's
+ * own LIMEWAR, or the host's own copy from its library): never downloaded, never waited for.
+ * Only files of the same name are hashed. Resolves (unreadable files are not stock).
+ */
+export async function stockWads(wads) {
+  const out = new Map();
+  await Promise.all((wads || []).map(async (w) => {
+    const file = STOCK_FILES.find((f) => f === stockName(w.bundled) || f === stockName(w.name));
+    if (!file || !w.sha1) return;
+    try {
+      if ((await bundledSha1(file)).sha1 === w.sha1) out.set(w.sha1, file);
+    } catch (e) { /* not this page's */ }
   }));
+  return out;
+}
+
+/** Fill in what needs the files: the sha1 and size of bundled PWADs. */
+export async function finishGame(g) {
+  const wads = await Promise.all((g.wads || []).map(async (w) => (!w.bundled || w.sha1 ? w : { ...w, ...(await bundledSha1(w.bundled)) })));
   // every node builds the same WADs: the host's Doom 1 look (Freedoom only) and music choice
   const doomGame = iwadInfo(g.iwad)?.theme === 'doom';
   const overlay = !doomGame && !!settings.doom1Overlay;

@@ -466,6 +466,7 @@ P_TouchSpecialThing
 	if (!player->cards[it_bluecard])
 	    player->message = DEH_String(GOTBLUECARD);
 	P_GiveCard (player, it_bluecard);
+	SD_ShareCard (player, it_bluecard); // [sharedoom] co-op: the team gets it too
 	sound = sfx_keyup; // [NS] Optional key pickup sound.
 	if (!netgame)
 	    break;
@@ -475,6 +476,7 @@ P_TouchSpecialThing
 	if (!player->cards[it_yellowcard])
 	    player->message = DEH_String(GOTYELWCARD);
 	P_GiveCard (player, it_yellowcard);
+	SD_ShareCard (player, it_yellowcard); // [sharedoom] co-op: the team gets it too
 	sound = sfx_keyup; // [NS] Optional key pickup sound.
 	if (!netgame)
 	    break;
@@ -484,6 +486,7 @@ P_TouchSpecialThing
 	if (!player->cards[it_redcard])
 	    player->message = DEH_String(GOTREDCARD);
 	P_GiveCard (player, it_redcard);
+	SD_ShareCard (player, it_redcard); // [sharedoom] co-op: the team gets it too
 	sound = sfx_keyup; // [NS] Optional key pickup sound.
 	if (!netgame)
 	    break;
@@ -493,6 +496,7 @@ P_TouchSpecialThing
 	if (!player->cards[it_blueskull])
 	    player->message = DEH_String(GOTBLUESKUL);
 	P_GiveCard (player, it_blueskull);
+	SD_ShareCard (player, it_blueskull); // [sharedoom] co-op: the team gets it too
 	sound = sfx_keyup; // [NS] Optional key pickup sound.
 	if (!netgame)
 	    break;
@@ -502,6 +506,7 @@ P_TouchSpecialThing
 	if (!player->cards[it_yellowskull])
 	    player->message = DEH_String(GOTYELWSKUL);
 	P_GiveCard (player, it_yellowskull);
+	SD_ShareCard (player, it_yellowskull); // [sharedoom] co-op: the team gets it too
 	sound = sfx_keyup; // [NS] Optional key pickup sound.
 	if (!netgame)
 	    break;
@@ -511,6 +516,7 @@ P_TouchSpecialThing
 	if (!player->cards[it_redskull])
 	    player->message = DEH_String(GOTREDSKULL);
 	P_GiveCard (player, it_redskull);
+	SD_ShareCard (player, it_redskull); // [sharedoom] co-op: the team gets it too
 	sound = sfx_keyup; // [NS] Optional key pickup sound.
 	if (!netgame)
 	    break;
@@ -1020,6 +1026,7 @@ P_DamageMobj
 #ifdef __EMSCRIPTEN__
 	SD_Obituary(target, inflictor, source, obitdamage); // [sharedoom] before CTF's flag drop
 #endif
+	SD_BarrelBlame (target, source); // [sharedoom] its blast is the player's
 	P_KillMobj (source, target);
 	return;
     }

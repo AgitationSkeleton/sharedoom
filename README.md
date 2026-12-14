@@ -68,7 +68,9 @@ cheats, saves or loads don't count.
   (Rocket arena, Super shotguns or Slappers only).
 - **Splitscreen:** 2 to 4 players on one screen, each with keyboard and mouse, a gamepad or
   touch, and each view with its own status bar, automap and scoreboard. Splitscreen players can also
-  join an online room together.
+  join an online room together. On a phone or tablet every player can play by touch, each with
+  their own controls in their own view; with two, **Facing** turns player 2's view and controls
+  around so the two can sit across from each other with the phone lying flat between them.
 - **Scoreboard:** F1 shows frags or co-op tallies over the running game.
 - **Chocolate Doom servers:** play on public Chocolate Doom, Crispy Doom, Woof and other
   servers that speak the Chocolate Doom protocol. Browsers can't send UDP, so the packets
@@ -146,6 +148,10 @@ All bindings can be changed in Options > Controls.
   edited, and tilt can move or turn. A fourth, Modern (our own), plays like today's mobile
   shooters: a move stick where the left thumb lands, swipe to look on the right, fire that
   looks while dragged, and a use button.
+- **Keyboard, mouse and gamepads on phones:** a USB or Bluetooth keyboard and mouse play as on
+  a computer (keys at any time; a mouse click takes the mouse, where the browser allows it, and
+  hides the touch controls until the next touch). USB and Bluetooth gamepads work in the
+  browser and in the Android app.
 - **Gamepad:** the PsyDoomX layout. Sticks move and turn, RT fires, A, X or R3 use, LT is use
   and run, L3 toggles always run, LB/RB and Y/B cycle weapons, the D-pad picks weapon pairs,
   Back opens the automap, Start pauses. Nintendo-style pads follow their button labels

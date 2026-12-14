@@ -257,6 +257,40 @@ try {
   await two.opened;
   ok(await two.until(() => two.got.some((m) => m.type === 'error' && m.reason === 'full') && two.closed === 4002), 'a member with 3 local players does not fit beside 2');
 
+  // ---- bots never fill a room ------------------------------------------------------------------
+  // (only people count toward the limit: a player who comes takes a bot's slot, in the lobby or
+  // in a game under way, and the bot comes back when they leave)
+  const kinds = (p) => (p.room?.slots || []).map((s) => s.kind[0]).join('');
+  const botRoom = await make({ access: 'public', name: 'Bot room', game: GAME, botQuota: 3 });
+  const bea = person(botRoom.code, 'Bea');
+  everyone.push(bea);
+  await bea.opened;
+  ok(await bea.until(() => bea.you && kinds(bea) === 'hbbb'), 'a room with 3 bots: the host and three bots (' + kinds(bea) + ')');
+  await sleep(1300);
+  const bEntry = (await listed()).find((r) => r.code === botRoom.code);
+  ok(bEntry && bEntry.players === 1 && bEntry.humans === 1 && bEntry.bots === 3 && bEntry.maxPlayers === 4,
+    'the list counts only people toward the limit, the bots beside them: ' + JSON.stringify(bEntry && { players: bEntry.players, bots: bEntry.bots }));
+  const bInfo = await (await fetch(`${SERVER}/rooms/${botRoom.code}`)).json();
+  ok(bInfo.players === 1 && bInfo.bots === 3, 'and so does the room itself');
+  const ben = person(botRoom.code, 'Ben', { players: 2 });
+  everyone.push(ben);
+  await ben.opened;
+  ok(await ben.until(() => ben.you && kinds(ben) === 'hhhb'), 'a splitscreen pair joins a lobby full of bots: two bots make way (' + kinds(ben) + ')');
+  ben.send({ type: 'ready', ready: true });
+  await bea.until(() => bea.room.members.length === 2 && bea.room.members.every((m) => m.ready));
+  bea.send({ type: 'start' });
+  ok(await ben.until(() => ben.start && ben.room?.inGame), 'the game starts');
+  const bo = person(botRoom.code, 'Bo');
+  everyone.push(bo);
+  await bo.opened;
+  ok(await bo.until(() => bo.start && bo.start.dropin && bo.start.slots.filter((s) => s.kind === 'human').length === 4 && !bo.start.slots.some((s) => s.kind === 'bot')),
+    'a player joining the game under way is not refused as full: it takes the last bot\'s slot');
+  bo.send({ type: 'leave' });
+  ok(await bea.until(() => bea.room.inGame && kinds(bea) === 'hhhb'), 'and the bot comes back when they leave (' + kinds(bea) + ')');
+  ben.send({ type: 'leave' });
+  ok(await bea.until(() => bea.room.inGame && kinds(bea) === 'hbbb'), 'up to the quota (' + kinds(bea) + ')');
+  bea.send({ type: 'leave' });
+
   // ---- the game ---------------------------------------------------------------------------------
   ann.send({ type: 'start' });
   ok(await ann.until(() => ann.got.some((m) => m.type === 'error' && m.reason === 'not ready')), 'the host cannot start before everyone is ready');

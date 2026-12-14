@@ -246,7 +246,7 @@ export class Room extends DurableObject {
     const r = this.room;
     return {
       code: r.code, exists: true, phase: r.inGame ? 'playing' : 'lobby', inGame: r.inGame, access: r.access, name: r.name, game: r.game,
-      players: this.inUse(), humans: this.humans(), slots: MAX_PLAYERS, maxPlayers: MAX_PLAYERS, customWads: customWads(r.game),
+      players: this.humans(), humans: this.humans(), bots: this.bots(), slots: MAX_PLAYERS, maxPlayers: MAX_PLAYERS, customWads: customWads(r.game),
       commercial: !!(r.game && r.game.commercial),
     };
   }
@@ -261,8 +261,10 @@ export class Room extends DurableObject {
     return n;
   }
 
-  inUse() {
-    return this.room.slots.filter((s) => s.kind !== 'empty').length;
+  // (bots never count toward the room's limit: a player who comes takes a bot's slot, and the bot
+  // comes back when a slot frees up; the lists show people, with the bots beside them)
+  bots() {
+    return this.room.slots.filter((s) => s.kind === 'bot').length;
   }
 
   // ---- slots ------------------------------------------------------------------------------------
@@ -925,7 +927,7 @@ export class Room extends DurableObject {
     const entry = listed ? {
       code: r.code, name: r.name, hostName: host.name, host: host.name, access: r.access,
       game: g ? { iwad: g.iwad, episode: g.episode, map: g.map, mapName: g.mapName, mode: g.mode, commercial: !!g.commercial, wads: g.wads || [], pwad: g.pwad || null } : null,
-      players: this.inUse(), humans: this.humans(), maxPlayers: MAX_PLAYERS, slots: MAX_PLAYERS,
+      players: this.humans(), humans: this.humans(), bots: this.bots(), maxPlayers: MAX_PLAYERS, slots: MAX_PLAYERS,
       inGame: r.inGame, phase: r.inGame ? 'playing' : 'lobby', customWads: customWads(g),
       country: r.country || null, hostRtt: host.rtt || 0, created: r.created,
     } : { code: r.code, closed: true };

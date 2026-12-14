@@ -26,7 +26,7 @@
 //                    (pad: binds gamepad buttons; Start cancels; padKind: 'nintendo' names them by Nintendo labels)
 //   { type:'heading', label, big?, left? }         page heading (not selectable)
 //   { type:'para', text, color?, center? }         wrapped paragraph
-//   { type:'info', lines:[...], color? }           short lines, as given
+//   { type:'info', lines:[...], color? }           short lines, as given (wrapped if too wide)
 //   { type:'gap' } { type:'rule' }
 
 import { clone, snapScale } from './theme.js';
@@ -798,7 +798,9 @@ export class Menu {
       }
       case 'para': case 'info': {
         el.className = 'para' + (it.center ? ' center' : '');
-        const lines = it.type === 'para' ? this.wrap(t, it.text, inner) : it.lines;
+        // (info lines stay as given, but one wider than the box wraps: on a phone a message's
+        // line ran out of its box)
+        const lines = it.type === 'para' ? this.wrap(t, it.text, inner) : it.lines.flatMap((l) => (l && t.smallText(String(l).toUpperCase()).width > inner ? this.wrap(t, l, inner) : [l]));
         for (const line of lines) {
           const row = document.createElement('div');
           if (line) row.append(small(line, it.color || C.body)); else row.style.height = S * 4 + 'px';

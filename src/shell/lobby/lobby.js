@@ -5,7 +5,7 @@
 //   map       the chosen map's automap, drawn from the WADs
 //   room      the code, Copy link, the WADs tab
 //   settings  the game: IWAD, episode, map, mode, skill, bots, rules, privacy (host edits)
-//   buttons   Start / Ready / Join game / Leave
+//   buttons   Start / Ready / Join game / Options / Leave
 //
 // Wide windows get three columns, phones one or two (the menu scrolls).
 
@@ -57,7 +57,7 @@ const SHORT_IWAD = { doom1: 'Doom SW', freedoom1: 'Freedoom 1', freedoom2: 'Free
 /**
  * @param {object} L  the online screens' state and actions (screens-online.js):
  *   app, net, ui, draft() (the host's game), setGame(game), setBots(n), setAccess(a, pw),
- *   start(), ready(on), joinGame(), leave(), copyLink(), openWads(), kick(member), sound(name),
+ *   start(), ready(on), joinGame(), leave(), copyLink(), options(), openWads(), kick(member), sound(name),
  *   startProblem()
  */
 export function lobbyScreen(L) {
@@ -323,6 +323,7 @@ export function lobbyScreen(L) {
       items.push({ type: 'action', label: 'Start', disabled: !!why, run: () => L.start() });
     }
     if (!net.isHost) items.push({ type: 'toggle', label: 'Ready', get: () => !!net.me?.ready, set: (v) => L.ready(v) });
+    items.push({ type: 'action', label: 'Options', id: 'lobby-options', run: () => L.options() });
     items.push({ type: 'action', label: 'Leave', run: () => L.leave(true) });
     const lines = [];
     if (net.isHost && !inGame && L.startProblem()) lines.push({ text: L.startProblem(), color: 'gray', cls: 'why' });

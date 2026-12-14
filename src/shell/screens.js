@@ -191,7 +191,9 @@ export function screens(app) {
     titlePic: 'M_OPTTTL',
     title: 'Options',
     items: () => [
-      { type: 'text', label: 'Player name', get: () => settings.name, set: (v) => update({ name: cleanName(v) }) },
+      // (the room knows this page by the name it came in with: changed after leaving it)
+      { type: 'text', label: 'Player name', get: () => settings.name, set: (v) => update({ name: cleanName(v) }), disabled: !!app.online?.room },
+      ...(app.online?.room ? [P('Leave the room to change your name.', { center: true, color: 'gray' })] : []),
       { type: 'choice', label: 'Theme', options: [['auto', 'Auto'], ['doom', 'Doom'], ['freedoom', 'Freedoom'], ['freedm', 'FreeDM']],
         get: () => settings.theme, set: (v) => { update({ theme: v }); app.applyTheme(); } },
       { type: 'choice', label: 'Title screen', options: IWADS.map((w) => [w.id, w.title]),

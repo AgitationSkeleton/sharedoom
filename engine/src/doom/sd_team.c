@@ -381,6 +381,86 @@ SD_EXPORT int sharedoom_test_face(int p, int x, int y)
     return 1;
 }
 
+// (would barrel's blast reach victim: PIT_RadiusAttack's sight test, from the victim to the
+// barrel as it is when it explodes, a corpse a quarter of its height (P_KillMobj). A barrel on a
+// lower floor beside a ledge can be in sight standing and out of sight once it blows.)
+static boolean BlastReaches(mobj_t *barrel, mobj_t *victim)
+{
+    const fixed_t height = barrel->height;
+    boolean seen;
+
+    barrel->height = height >> 2;
+    seen = P_CheckSight(victim, barrel);
+    barrel->height = height;
+    return seen;
+}
+
+// (player src sets off a barrel next to player dst; chain: a second, farther barrel, whose blast
+// sets off the first. Both players are held still for two seconds, so dst is there when it
+// blows. 1 placed, 0 no room around dst)
+SD_EXPORT int sharedoom_test_barrel(int src, int dst, int chain)
+{
+    static const int dirs[4][2] = { { 1, 0 }, { 0, 1 }, { -1, 0 }, { 0, -1 } };
+    mobj_t *s, *d, *a = NULL, *b = NULL;
+    int i;
+
+    if (net_client_connected || sd_online || src < 0 || dst < 0 || src >= MAXPLAYERS || dst >= MAXPLAYERS ||
+        !(s = players[src].mo) || !(d = players[dst].mo) || gamestate != GS_LEVEL)
+        return -1;
+    for (i = 0; i < 4 && !b; i++)
+    {
+        // (the near one 40 units off: its blast reaches dst; the far one 155 off: out of reach of
+        // dst, near enough to set off the near one)
+        fixed_t bx = d->x + dirs[i][0] * 40 * FRACUNIT, by = d->y + dirs[i][1] * 40 * FRACUNIT;
+        fixed_t ax = d->x + dirs[i][0] * 155 * FRACUNIT, ay = d->y + dirs[i][1] * 155 * FRACUNIT;
+
+        b = P_SpawnMobj(bx, by, ONFLOORZ, MT_BARREL);
+        if (!P_CheckPosition(b, bx, by) || !BlastReaches(b, d))
+        {
+            P_RemoveMobj(b);
+            b = NULL;
+            continue;
+        }
+        if (chain)
+        {
+            a = P_SpawnMobj(ax, ay, ONFLOORZ, MT_BARREL);
+            if (!P_CheckPosition(a, ax, ay) || !BlastReaches(a, b))
+            {
+                P_RemoveMobj(a);
+                P_RemoveMobj(b);
+                a = b = NULL;
+            }
+        }
+    }
+    if (!b)
+        return 0;
+    d->reactiontime = s->reactiontime = 2 * TICRATE;
+    d->momx = d->momy = 0;
+    P_DamageMobj(chain ? a : b, NULL, s, 1000);     // (no inflictor: no push)
+    return 1;
+}
+
+// (player p touches a key of card card where it stands: which players have that card after, a
+// bit each)
+SD_EXPORT int sharedoom_test_key(int p, int card)
+{
+    static const mobjtype_t types[NUMCARDS] = { MT_MISC4, MT_MISC6, MT_MISC5, MT_MISC9, MT_MISC7, MT_MISC8 };
+    mobj_t *pmo, *mo;
+    int i, mask = 0;
+
+    if (net_client_connected || sd_online || p < 0 || p >= MAXPLAYERS || card < 0 || card >= NUMCARDS ||
+        !(pmo = players[p].mo) || gamestate != GS_LEVEL)
+        return -1;
+    mo = P_SpawnMobj(pmo->x, pmo->y, pmo->z, types[card]);
+    P_TouchSpecialThing(mo, pmo);
+    if (mo->thinker.function.acp1 == (actionf_p1) P_MobjThinker)
+        P_RemoveMobj(mo);           // (a netgame leaves keys where they lie)
+    for (i = 0; i < MAXPLAYERS; i++)
+        if (playeringame[i] && players[i].cards[card])
+            mask |= 1 << i;
+    return mask;
+}
+
 // Things in the level by kind: [0] weapons [1] ammo [2] health and armor
 // [3] powerups [4] monsters [5] scenery [6] rocket launchers [7] berserks
 // [8] health bonuses [9] armor bonuses [10] shells (both sizes) [11] all

@@ -39,9 +39,9 @@ export function localMaps(g) {
  * (settings.local): engine arguments and each player's device.
  */
 /**
- * Splitscreen is offered on computers, not on phones and tablets (a touch screen with no mouse or
- * trackpad): touch drives one player only, so it needs two or more pads on the phone, the views
- * get tiny, and phones ran out of memory starting it.
+ * Another local player in an online room is offered on computers, not on phones and tablets (a
+ * touch screen with no mouse or trackpad): online, touch drives one player only. (Splitscreen on
+ * this screen is everywhere: on a phone every touch player gets controls in their own view.)
  */
 export const splitscreenAvailable = () =>
   !(matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches);
@@ -66,21 +66,25 @@ export function localStart(setup) {
   const args = [...gameArgs(g.iwad, { ...g.ep, map }, setup.skill, { rules }), '-sdlocal', String(n)];
   if (!setup.monsters) args.push('-nomonsters');
   const devices = setup.devices.slice(0, n);
+  // Facing (2 players, one with touch): player 2's view and touch controls turned 180 degrees
+  const facing = n === 2 && devices.includes('touch') && setup.facing !== false;
   // (mutators that may place Doom II's things: a Doom 1 game gets its stand-ins, main.js)
   const standins = !!(rules.mutators & STANDIN_MUTATORS) && DOOM1_GAMES.includes(g.iwad.game || g.iwad.id);
-  return { iwad: g.iwad, files: g.ep.files || [], args, devices, names: setup.names.slice(0, n), side: setup.side, standins };
+  return { iwad: g.iwad, files: g.ep.files || [], args, devices, names: setup.names.slice(0, n), side: setup.side, facing, standins };
 }
 
 /** Why a setup cannot start, or null. */
 export function localProblem(setup) {
   const devices = setup.devices.slice(0, setup.players);
-  const dup = devices.find((d, i) => devices.indexOf(d) !== i);
+  // (touch is shared: every touch player has their own controls in their own view)
+  const dup = devices.find((d, i) => d !== 'touch' && devices.indexOf(d) !== i);
   if (dup) return 'Two players have the same controller. Give every player their own.';
-  if (devices[0] === 'touch' && devices.includes('kbd')) return 'Touch and the keyboard cannot be used together.';
   return null;
 }
 
 const DEVICE_LABEL = { kbd: 'Keyboard + mouse', touch: 'Touch screen' };
+/** Touch for every player on a touch screen (else player 1 only, as before). */
+const touchScreen = () => matchMedia('(any-pointer: coarse)').matches || navigator.maxTouchPoints > 0;
 
 export function localScreens(app, S) {
   const set = (patch) => update({ local: { ...settings.local, ...patch } });
@@ -103,7 +107,7 @@ export function localScreens(app, S) {
       ];
       for (let i = 0; i < L.players; i++) {
         const options = [['kbd', DEVICE_LABEL.kbd], ...[0, 1, 2, 3].map((k) => [`pad${k}`, padLabel(k)])];
-        if (i === 0) options.push(['touch', DEVICE_LABEL.touch]);
+        if (i === 0 || touchScreen() || settings.local.devices[i] === 'touch') options.push(['touch', DEVICE_LABEL.touch]);
         items.push(
           { type: 'heading', label: `Player ${i + 1}`, left: true },
           { type: 'choice', label: 'Controller', options,
@@ -160,6 +164,11 @@ export function localScreens(app, S) {
       if (L.players === 2) {
         items.push({ type: 'choice', label: 'Two views', options: [[false, 'Top and bottom'], [true, 'Side by side']],
           get: () => settings.local.side, set: (v) => set({ side: v }) });
+        // touch players around a phone lying flat: player 2 across the table, view turned to them
+        if (L.devices.slice(0, 2).includes('touch')) {
+          items.push({ type: 'choice', label: 'Seats', id: 'facing', options: [[true, 'Facing'], [false, 'Same way']],
+            get: () => settings.local.facing, set: (v) => set({ facing: v }) });
+        }
       }
       items.push({ type: 'heading', label: 'Mutators', left: true },
         ...mutatorItems(() => settings.local.mutators, (v) => set({ mutators: v })));
