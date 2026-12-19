@@ -333,6 +333,8 @@ export function screens(app) {
   S.game = () => ({
     title: 'Game',
     items: () => [
+      // (E1M10 Sewers and MAP33 Betray: off, no game has them and rooms this player hosts leave them out)
+      { type: 'toggle', label: 'Enable Xbox Levels', get: () => settings.xboxLevels, set: (v) => update({ xboxLevels: v }) },
       { type: 'heading', label: 'Skirmish', left: true },
       botSkillItem(() => settings.botSkill, (v) => update({ botSkill: v })),
       { type: 'heading', label: 'Online', left: true },

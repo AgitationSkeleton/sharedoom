@@ -109,6 +109,7 @@ Downloaded WADs stay in the browser.
 - **The Xbox levels:** E1M10 Sewers (Doom and the shareware) and MAP33 Betray (Doom II), through
   their secret exits in E1M1 and MAP02 or from a room's map list, fetched from ClassicDOOM.com
   on their own. On the shareware, Sewers' episode 3 art comes from Freedoom: Phase 1.
+  Game > Enable Xbox Levels turns them off; deathmatch never goes on to them.
 - **No Rest for the Living and the Master Levels:** add your own nerve.wad or Master Levels WADs
   and they play as Doom II episodes. They are never sent to other players.
 

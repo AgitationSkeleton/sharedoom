@@ -2293,10 +2293,16 @@ void G_DoCompleted (void)
         }
     }
     else
+    // [sharedoom] the Xbox levels on every node alike (crispy->, not critical->: every node is ShareDoom
+    // with the same sdxbox.wad, so online co-op and skirmishes reach them as single player does;
+    // deathmatch never rolls onto them)
     if ( gamemode == commercial)
     {
 	if (secretexit)
-	    if (gamemap == 2 && critical->havemap33)
+	    if (gamemap == 2 && crispy->havemap33 && deathmatch)
+	      wminfo.next = 2;  // [sharedoom] deathmatch never rolls onto the Xbox level: on to MAP03
+	    else
+	    if (gamemap == 2 && crispy->havemap33)
 	      wminfo.next = 32;
 	    else
 	    switch(gamemap)
@@ -2305,7 +2311,7 @@ void G_DoCompleted (void)
 	      case 31: wminfo.next = 31; break;
 	    }
 	else
-	    if (gamemap == 33 && critical->havemap33)
+	    if (gamemap == 33 && crispy->havemap33)
 	      wminfo.next = 2;
 	    else
 	    switch(gamemap)
@@ -2319,7 +2325,10 @@ void G_DoCompleted (void)
     {
 	if (secretexit) 
 	{
-	    if (critical->havee1m10 && gameepisode == 1 && gamemap == 1)
+	    if (crispy->havee1m10 && gameepisode == 1 && gamemap == 1 && deathmatch)
+	    wminfo.next = 1; // [sharedoom] deathmatch never rolls onto the Xbox level: on to E1M2
+	    else
+	    if (crispy->havee1m10 && gameepisode == 1 && gamemap == 1)
 	    wminfo.next = 9; // [crispy] go to secret level E1M10 "Sewers"
 	    else
 	    wminfo.next = 8; 	// go to secret level 
@@ -2346,7 +2355,7 @@ void G_DoCompleted (void)
 	    }                
 	} 
 	else
-	if (critical->havee1m10 && gameepisode == 1 && gamemap == 10)
+	if (crispy->havee1m10 && gameepisode == 1 && gamemap == 10)
 	    wminfo.next = 0; // [crispy] returning from secret level E1M10 "Sewers" ([sharedoom] to E1M1, as on the Xbox)
 	else 
 	    wminfo.next = gamemap;          // go to next level 

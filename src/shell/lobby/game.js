@@ -59,7 +59,7 @@ export function extraMaps(g) {
 /** Every map a room's game can start on: its episode's, then the ones its WADs add. */
 function allMaps(g) {
   const iwad = iwadInfo(g.iwad);
-  return iwad ? [...mapsOf(iwad, episodeById(iwad, g.episode)), ...extraMaps(g)] : [];
+  return iwad ? [...mapsOf(iwad, episodeById(iwad, g.episode), { xbox: g.xbox !== false }), ...extraMaps(g)] : [];
 }
 
 /** A catalog-style map number (ExMy e*10+m, else MAPxx's): catalog.maps titles, previews. */
@@ -89,7 +89,9 @@ export function makeGame(d = {}) {
   const iwad = iwadInfo(d.iwad) || iwadInfo('freedoom2');
   const ep = episodeById(iwad, d.episode);
   const extra = (d.wads || []).filter(ownWad);
-  const maps = [...mapsOf(iwad, ep), ...extraMaps({ iwad: iwad.id, iwadSha1: d.iwadSha1, wads: extra })];
+  // (the Xbox levels: the room's choice, else this player's setting; older rooms had them)
+  const xbox = typeof d.xbox === 'boolean' ? d.xbox : settings.xboxLevels !== false;
+  const maps = [...mapsOf(iwad, ep, { xbox }), ...extraMaps({ iwad: iwad.id, iwadSha1: d.iwadSha1, wads: extra })];
   const map = maps.find((m) => m.map === d.map) || maps[0];
   const g = {
     iwad: iwad.id, iwadSha1: iwad.commercial ? d.iwadSha1 || null : null, commercial: !!iwad.commercial,
@@ -102,7 +104,7 @@ export function makeGame(d = {}) {
     // (No Rest for the Living: the host's own copy by its SHA-1; never sent: members need the same release)
     wads: [...(ep.files || []).map((f) => bundledRef(ep, f)), ...(ep.ml ? [{ ...ML_REF }] : []), ...(ep.nerve && nerveRef() ? [nerveRef()] : []),
       ...(d.wads || []).filter(ownWad)],
-    overlay: !!d.overlay, music: d.music || 'freedoom',
+    overlay: !!d.overlay, music: d.music || 'freedoom', xbox,
   };
   return g;
 }
@@ -166,7 +168,9 @@ export async function finishGame(g) {
   // every node builds the same WADs: the host's Doom 1 look (Freedoom only) and music choice
   const doomGame = iwadInfo(g.iwad)?.theme === 'doom';
   const overlay = !doomGame && !!settings.doom1Overlay;
-  return { ...g, wads, overlay, music: doomGame ? 'doom' : overlay ? settings.music : 'freedoom' };
+  // and the host's Xbox levels setting (off: a room on E1M10 / MAP33 goes to the first map)
+  const out = { ...g, wads, overlay, music: doomGame ? 'doom' : overlay ? settings.music : 'freedoom', xbox: settings.xboxLevels !== false };
+  return allMaps(out).some((m) => m.map === out.map) ? out : withMap(out, allMaps(out)[0]?.map ?? 1);
 }
 
 /** The Game drop-down: the bundled IWADs, then commercial ones this player has added. */

@@ -163,6 +163,7 @@ export class NetSession {
       fileEntries,
       args: netArgs(game, { host, slots: m.slots, me, dropin: m.dropin, code: room.code || this.net.code }),
       wadOpts: { assets: !!game.overlay, music: game.music === 'doom', standins: standinsFor(game) },
+      xbox: game.xbox !== false,     // (the host's Game > Enable Xbox Levels)
       // one local player: any pad; splitscreen: keyboard and mouse for the first, a pad each for
       // the others (the lobby may choose: this.padOwners)
       padOwners: this.padOwners || (me.length > 1 ? me.map((_, i) => (i ? i - 1 : null)) : ['any']),

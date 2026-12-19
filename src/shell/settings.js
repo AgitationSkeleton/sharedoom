@@ -150,6 +150,7 @@ export const DEFAULTS = Object.freeze({
   musicVolume: 8,
   musicSynth: 'opl3',        // OPL3 emulation (Doom's FM synth), OPL2, OPL3 with DMXOPL3, General MIDI
   uiSounds: true,
+  xboxLevels: true,          // E1M10 Sewers and MAP33 Betray (src/wad/xbox.js): in games, and in the rooms this player hosts
   warnCustomWads: true,      // online: the box before joining a room with non-curated WADs
   mouseSensitivity: 5,       // 0..20 (engine mouse_sensitivity)
   mouseLook: false,          // vertical mouse look (Crispy freelook)
@@ -311,6 +312,7 @@ export function validate(raw) {
     musicVolume: clampInt(r.musicVolume, 0, 15, d.musicVolume),
     musicSynth: oneOf(r.musicSynth, MUSIC_SYNTHS.map(([id]) => id), d.musicSynth),   // (older records: OPL3)
     uiSounds: bool(r.uiSounds, d.uiSounds),
+    xboxLevels: bool(r.xboxLevels, d.xboxLevels),
     warnCustomWads: bool(r.warnCustomWads, d.warnCustomWads),
     mouseSensitivity: clampInt(r.mouseSensitivity, 0, 20, d.mouseSensitivity),
     mouseLook: bool(r.mouseLook, d.mouseLook),

@@ -158,6 +158,7 @@ export function cleanGame(g) {
     skill: int(g.skill, 0, 4), rules: cleanRules(g.rules),
     wads: Array.isArray(g.wads) ? g.wads.slice(0, 16).map(cleanWad).filter(Boolean) : [],
     overlay: !!g.overlay, music: str(g.music, 12),
+    xbox: g.xbox !== false,     // the Xbox levels (E1M10, MAP33): the host's choice, every node the same
     // (the first round's shape, still sent by older pages)
     pwad: str(g.pwad) || null, fraglimit: int(g.fraglimit, 0, 999), timelimit: int(g.timelimit, 0, 999),
     monsters: g.monsters !== false,

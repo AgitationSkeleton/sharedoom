@@ -253,7 +253,7 @@ function ensureXbox(iwad, { wait = 0 } = {}) {
   return wait ? Promise.race([xboxFetches.get(which), new Promise((r) => setTimeout(r, wait))]) : Promise.resolve();
 }
 // (the shareware is every page's: its Sewers comes down once the page has settled, when online)
-setTimeout(() => { if (navigator.onLine !== false) library.ready().then(() => ensureXbox({ id: 'doom1' })).catch(() => {}); }, 8000);
+setTimeout(() => { if (navigator.onLine !== false && settings.xboxLevels) library.ready().then(() => ensureXbox({ id: 'doom1' })).catch(() => {}); }, 8000);
 async function xboxEntry(iwad, iwadBytes) {
   const which = xboxLevelFor(gameOf(iwad));
   if (!which) return null;
@@ -336,9 +336,11 @@ app.startGame = async (iwad, ep, skill, opts = {}) => {
   app.current = { iwad, files, args, ep, standins,
     rando: args.includes('-sdrando') ? { ...opts.rando } : null, un: args.includes('-sdun') };
   // (E1M10 / MAP33 itself: wait a little for its level; else it comes down for next time)
-  await ensureXbox(iwad, { wait: (ep.map === 10 && (ep.episode || 1) === 1) || ep.map === 33 ? 8000 : 0 });
+  // (Game > Enable Xbox Levels off: none, and the secret exits go where they always did)
+  const xbox = !!settings.xboxLevels;
+  if (xbox) await ensureXbox(iwad, { wait: (ep.map === 10 && (ep.episode || 1) === 1) || ep.map === 33 ? 8000 : 0 });
   app.mouse = true;
-  const eng = await run({ iwad, files, args, standins });
+  const eng = await run({ iwad, files, args, standins, xbox });
   if (!eng) return;
   app.ghosts.start(eng, app.current);      // Ultra Nightmare: deaths to the master server, ghosts back
   app.records.start(eng, app.current);     // High Scores
@@ -432,7 +434,7 @@ app.startLocal = async (local) => {
   const args = standins ? [...local.args, '-sdstandins'] : local.args;
   app.current = { iwad, files, args, local, standins };
   app.mouse = local.devices.includes('kbd');
-  const eng = await run({ iwad, files, args, standins });
+  const eng = await run({ iwad, files, args, standins, xbox: !!settings.xboxLevels });
   if (!eng) return;
   configureLocal(eng, local);
   app.gameWads = new WadStack([new Wad(await iwadFor(iwad, null, files, standins)), ...(await Promise.all(files.map(wad)))]);
@@ -446,14 +448,15 @@ app.startLocal = async (local) => {
 
 // A netgame (src/shell/screens-online.js): a fresh engine like any game; the
 // room's page decides what follows its end. net: { send, event, exited(code, msg) }.
-app.startNetGame = async ({ iwad, files = [], fileEntries = [], args, wadOpts, net, padOwners = ['any'] }) => {
+app.startNetGame = async ({ iwad, files = [], fileEntries = [], args, wadOpts, net, padOwners = ['any'], xbox = true }) => {
   setState('game');
   app.current = null;                  // (no asset swaps: every node must keep the same WADs)
   app.netgame = net;
   // (stand-ins online: Freedoom 2 alone, the same on every node)
   const standins = wadOpts?.standins ? app.standinSources(iwad, { online: true })?.map((s) => s.file) || null : null;
-  await ensureXbox(iwad, { wait: 10000 });   // (every node: the same E1M10 / MAP33, as far as can be)
-  const eng = await run({ iwad, files, fileEntries, args, wadOpts, net, standins });
+  // (every node: the same E1M10 / MAP33, as far as can be; none if the room's host turned them off)
+  if (xbox) await ensureXbox(iwad, { wait: 10000 });
+  const eng = await run({ iwad, files, fileEntries, args, wadOpts, net, standins, xbox });
   if (!eng) return null;
   app.records.start(eng, { iwad, files, args, local: padOwners.length > 1 }, { net: true });   // High Scores (deathmatch)
   app.gameWads = new WadStack([new Wad(await iwadFor(iwad, wadOpts, [...files, ...fileEntries], standins)), ...(await Promise.all(files.map((f) => (typeof f === 'string' ? wad(f) : new Wad(f.bytes, f.name))))), ...fileEntries.map((f) => new Wad(f.bytes))]);

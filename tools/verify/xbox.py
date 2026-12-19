@@ -263,6 +263,10 @@ def main():
             check('MAP33 Betray plays', r.get('map') == 33 and r.get('state') == 0, r)
             check('Betray plays the text screens\' music (READ_M)', r.get('music') == 'read_m', r.get('music'))
             check('Betray has its four Wolfenstein SS (not chaingunners)', (r.get('things') or {}).get('84') == 4, r.get('things'))
+            sky = lambda: page.evaluate("__shell.engine.mod.UTF8ToString(__shell.engine.mod._sharedoom_ml_status())").split()[3]
+            b33 = sky()
+            page.evaluate(START, ['doom2', 25, [0]])
+            check('Betray has the hell sky (SKY3, as MAP21-32)', b33 == sky(), (b33, sky()))
         else:
             print('SKIP Doom II: no doom2.wad in', D2DIR)
         # rooms: the Xbox levels in the map lists, by their own lump (never "E1M0"), with a preview
@@ -283,6 +287,63 @@ def main():
             sha = page.evaluate("async () => (await import('/src/wads/library.js')).library.list({ kind: 'iwad' }).find((x) => x.game === 'doom2').sha1")
             r = page.evaluate(LOBBY, ['doom2', 'doom2', 33, sha])
             check('a room on Doom II: MAP33 listed as the others are ("MAP33"), previewed', r['last'] == [33, 'MAP33'] and r['lump'] == 'MAP33' and r['lines'] > 0, r)
+
+        # deathmatch never rolls onto them: the secret exit takes a deathmatch on (no map rotation)
+        # to E1M2, MAP03 on Doom II
+        DM = '''async ([which, map]) => {
+          const C = await import('/src/shell/catalog.js'); const L = await import('/src/wads/library.js');
+          const iwad = which === 'doom1' ? C.iwadById('doom1') : L.iwadGame(L.library.list({ kind: 'iwad' }).find((x) => x.game === 'doom2'));
+          const old = __shell.engine;
+          await __shell.startGame(iwad, { ...iwad.episodes[0], map, deathmatch: true, mapset: [] }, 2);
+          const t0 = Date.now();
+          while (Date.now() - t0 < 30000) { const e = __shell.engine; const s = e && e !== old && e.running ? Array.from(e.gameStatus()) : null;
+            if (s && s[0] === 0 && s[5] > 5) return s.slice(0, 3); await new Promise((r) => setTimeout(r, 300)); }
+          return null; }'''
+        def secret_exit(start):
+            page.evaluate('__shell.engine.mod._sharedoom_test_secret_exit()')
+            s = None
+            for _ in range(40):
+                s = page.evaluate('Array.from(__shell.engine.gameStatus())')
+                if s[0] == 0 and s[2] != start:
+                    break
+                page.evaluate('(() => { const e = __shell.engine; e.key(true, 32, 32, 32); setTimeout(() => e.key(false, 32, 32, 32), 100); })()')
+                time.sleep(1.5)
+            return s[:3]
+        # (co-op with a bot is a network game, as online: E1M1's secret exit still leads to Sewers)
+        page.evaluate('''async () => { const C = await import('/src/shell/catalog.js'); const R = await import('/src/shell/rules.js');
+          const iwad = C.iwadById('doom1'); const old = __shell.engine;
+          await __shell.startGame(iwad, { ...iwad.episodes[0], map: 1 }, 2, { rules: R.makeRules({ mode: 'coop', bots: 1 }) });
+          const t0 = Date.now();
+          while (Date.now() - t0 < 30000) { const e = __shell.engine; const s = e && e !== old && e.running ? Array.from(e.gameStatus()) : null;
+            if (s && s[0] === 0 && s[5] > 5) return; await new Promise((r) => setTimeout(r, 300)); } }''')
+        s = secret_exit(1)
+        check('a network game (co-op with a bot): E1M1\'s secret exit goes to Sewers', s[0] == 0 and s[1] == 1 and s[2] == 10, s)
+        page.evaluate(DM, ['doom1', 1])
+        s = secret_exit(1)
+        check('a deathmatch on the shareware: E1M1\'s secret exit goes to E1M2, not Sewers', s[0] == 0 and s[1] == 1 and s[2] == 2, s)
+        if d2:
+            page.evaluate(DM, ['doom2', 2])
+            s = secret_exit(2)
+            check('a deathmatch on Doom II: MAP02\'s secret exit goes to MAP03, not Betray', s[0] == 0 and s[2] == 3, s)
+
+        # Game > Enable Xbox Levels off: no game has them, rooms this player hosts leave them out
+        page.evaluate("async () => (await import('/src/shell/settings.js')).update({ xboxLevels: false })")
+        sg = page.evaluate("async () => (await import('/src/shell/screens.js')).screens(__shell).game().items().map((i) => i.label).filter(Boolean)")
+        check('Game settings: "Enable Xbox Levels"', 'Enable Xbox Levels' in sg, sg[:4])
+        r = page.evaluate(START, ['doom1', 1, [272]])
+        xfiles = page.evaluate("__shell.engine.mod.FS.readdir('/').filter((n) => /xbox/i.test(n))")
+        check('off: E1M1 line 272 stays a plain wall (no Xbox secret exit switch)', (r.get('lines') or {}).get('272') == 0, r.get('lines'))
+        s = secret_exit(1)
+        check('off: the shareware plays without Sewers, E1M1\'s secret exit goes to E1M9', not xfiles and s[0] == 0 and s[2] == 9, (xfiles, s))
+        off = page.evaluate('''async () => { const G = await import('/src/shell/lobby/game.js'); const N = await import('/src/online/session.js');
+          const g = G.makeGame({ iwad: 'doom1', episode: 'doom1.e1' }); const opts = G.mapOptions(g);
+          const f = await G.finishGame({ ...g, xbox: true, map: 10 });
+          return { xbox: g.xbox, last: opts[opts.length - 1], sent: f.xbox, map: f.map }; }''')
+        check('off: a room this player hosts lists no Sewers, says so, and a room left on E1M10 goes to E1M1', off['xbox'] is False and off['last'][0] == 9 and off['sent'] is False and off['map'] == 1, off)
+        on = page.evaluate('''async () => { const G = await import('/src/shell/lobby/game.js');
+          return G.mapOptions(G.makeGame({ iwad: 'doom1', episode: 'doom1.e1', xbox: true })).slice(-1)[0]; }''')
+        check('off: another host\'s room with them on still lists Sewers', on == [10, 'E1M10 Sewers'], on)
+        page.evaluate("async () => (await import('/src/shell/settings.js')).update({ xboxLevels: true })")
         check('no page errors', not errors, '; '.join(errors[:3]))
         b.close()
     web.shutdown()

@@ -43,7 +43,7 @@ function loadDraft() {
     name: typeof d.name === 'string' && d.name && !/^Game by /.test(d.name) ? d.name.slice(0, 32) : `${settings.name}'s Lobby`,
     access: ACCESS.some(([a]) => a === d.access) ? d.access : 'public',
     password: '',
-    game: makeGame(d.game && typeof d.game === 'object' ? d.game : {}),
+    game: makeGame(d.game && typeof d.game === 'object' ? { ...d.game, xbox: undefined } : {}),
     botQuota: Number.isInteger(d.botQuota) && d.botQuota >= 0 && d.botQuota <= 3 ? d.botQuota : 0,
     readyUp: d.readyUp !== false,     // the start: everyone ready first, or whenever the host likes
   };
