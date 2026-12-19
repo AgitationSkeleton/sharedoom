@@ -791,6 +791,12 @@ fixed_t fractionaltic;
 #include <emscripten/html5.h>
 #include "sd_web.h"
 
+// [sharedoom] light video (-sdlowdpi, src/engine/gpu.js): SDL's pixel ratio 1 and the canvas held at
+// the size the shell asks for. Only then: at full quality SDL sizes the canvas itself, as it always
+// did (the shell's size, its pixel ratio capped at 2, is not SDL's on a phone's 2.6-3.5, and holding
+// the canvas to it drew the picture zoomed into a corner)
+static boolean sd_lowdpi = false;
+
 // [sharedoom] The CRT filter (src/engine/crt.js) draws the frame itself, in
 // one shader pass straight from SDL's texture into SDL's own WebGL context:
 // no second canvas, no copy. Returns 0 if it could not (no WebGL): SDL's own
@@ -880,7 +886,7 @@ void I_FinishUpdate (void)
 #ifdef __EMSCRIPTEN__
     // [sharedoom] the canvas is not the size the shell asked for (SDL set it from its CSS box, at
     // start or on a browser resize): put it right through the resize below
-    if (!need_resize && EM_ASM_INT({ var c = Module['canvas']; return c && $0 > 0 && $1 > 0 && (c.width !== $0 || c.height !== $1) ? 1 : 0; },
+    if (sd_lowdpi && !need_resize && EM_ASM_INT({ var c = Module['canvas']; return c && $0 > 0 && $1 > 0 && (c.width !== $0 || c.height !== $1) ? 1 : 0; },
                                    window_width, window_height))
     {
         need_resize = true;
@@ -903,7 +909,7 @@ void I_FinishUpdate (void)
             // [sharedoom] SDL sizes the canvas to its CSS box (times the pixel ratio); the shell says
             // how many pixels it wants (sharedoom_resize: fewer than the box with Video > Quality
             // light, src/engine/gpu.js), and the browser scales the canvas to its box
-            if (window_width > 0 && window_height > 0
+            if (sd_lowdpi && window_width > 0 && window_height > 0
              && EM_ASM_INT({ var c = Module['canvas']; return c && (c.width !== $0 || c.height !== $1) ? 1 : 0; }, window_width, window_height))
             {
                 // through SDL (its window size is in CSS pixels: it multiplies by the pixel ratio),
@@ -1625,7 +1631,8 @@ static void SetVideoMode(void)
 #ifdef __EMSCRIPTEN__
     // [sharedoom] light video (-sdlowdpi, src/engine/gpu.js): SDL's pixel ratio stays 1, so the
     // canvas is exactly the size the shell asks for, smaller than the view
-    if (!M_ParmExists("-sdlowdpi"))
+    sd_lowdpi = M_ParmExists("-sdlowdpi");
+    if (!sd_lowdpi)
 #endif
     window_flags |= SDL_WINDOW_ALLOW_HIGHDPI;
 
