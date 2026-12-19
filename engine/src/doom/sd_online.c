@@ -66,6 +66,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <emscripten.h>
 
 #include "doomdef.h"
@@ -201,6 +202,15 @@ static int usedcount = -1;       // from the last tic run; -1 unknown
 boolean sd_predicting;           // running predicted moves: no pickups, lines, sounds
 static boolean predicted;        // this frame's player is predicted
 static int predframes;
+int sd_predcorrections;          // corrections the view faded out (tests: net status)
+// A correction, faded out (SD_PredictBegin): where each ticcmd took the
+// player in the last frame that predicted it, and how far the drawn view is
+// from the predicted player (only the view: the game never sees it)
+static struct { unsigned seq1; fixed_t x, y; } predring[256];   // seq1: the ticcmd's number + 1
+static double predoffx, predoffy;
+static int predofftime;
+#define PRED_FADE_MS   30.0     // the offset halves in this time
+#define PRED_SNAP      (64 * FRACUNIT)   // a jump this big (a teleport): drawn at once
 static mobj_t pred_mo;
 static player_t pred_pl;
 static localview_t pred_lv;
@@ -1890,7 +1900,7 @@ SD_EXPORT void sharedoom_chat_line(int on, const char *text)
 // [6] desyncs [7] last snapshot bytes [8] tics queued [9] slot kinds
 // (2 bits each, 0 empty 1 human 2 bot) [10] local players
 // [11..14] host: ticcmds queued per slot; member: [11] own ticcmds ahead of the host
-// [13] frames drawn predicted [15] member: tics kept in hand x100
+// [13] frames drawn predicted [14] member: corrections faded out [15] member: tics kept in hand x100
 SD_EXPORT int *sharedoom_online_status(void)
 {
     static int st[16];
@@ -1918,6 +1928,7 @@ SD_EXPORT int *sharedoom_online_status(void)
         st[11] = usedcount < 0 ? -1 : (int) ((sentcount - (unsigned) usedcount) & 255);
         st[12] = 0;
         st[13] = predframes;
+        st[14] = sd_predcorrections;
     }
     st[15] = (int) (playtarget * 100);
     return st;
@@ -2299,6 +2310,8 @@ void SD_PredictBegin(void)
     player_t *pl = &players[consoleplayer];
     mobj_t *mo = pl->mo;
     unsigned n, i;
+    fixed_t ex = 0, ey = 0;
+    boolean compared = false;
 
     predicted = false;
     for (i = 0; i < nshotsnd && usedcount >= 0; )
@@ -2318,7 +2331,10 @@ void SD_PredictBegin(void)
         return;
     n = (sentcount - (unsigned) usedcount) & 255;
     if (n == 0 || n > sentcount || n > 70)
+    {
+        predoffx = predoffy = 0;
         return;
+    }
     pred_mo = *mo;
     pred_pl = *pl;
     pred_lv = localview;
@@ -2342,8 +2358,46 @@ void SD_PredictBegin(void)
             wpn_seq = sentcount - i;
             PredictWeapon(pl);
         }
+        {
+            // the same ticcmd took the player somewhere else last time: the
+            // host's tics have put the prediction right (the newest such one)
+            unsigned seq = sentcount - i;
+            if (predring[seq & 255].seq1 == seq + 1)
+            {
+                ex = predring[seq & 255].x - mo->x;
+                ey = predring[seq & 255].y - mo->y;
+                compared = true;
+            }
+            predring[seq & 255].seq1 = seq + 1;
+            predring[seq & 255].x = mo->x;
+            predring[seq & 255].y = mo->y;
+        }
     }
     sd_predicting = false;
+    {
+        // a correction is not drawn as a jump: the view starts where it
+        // was and closes the gap over a few frames
+        int now = I_GetTimeMS();
+        double f = now > predofftime ? pow(0.5, (now - predofftime) / PRED_FADE_MS) : 1.0;
+        predofftime = now;
+        predoffx *= f;
+        predoffy *= f;
+        if (compared && (ex || ey))
+        {
+            if (abs(ex) > PRED_SNAP || abs(ey) > PRED_SNAP)
+                predoffx = predoffy = 0;
+            else
+            {
+                predoffx += ex;
+                predoffy += ey;
+            }
+        }
+        if (fabs(predoffx) > PRED_SNAP / 2 || fabs(predoffy) > PRED_SNAP / 2)
+            predoffx = predoffy = 0;
+        if (fabs(predoffx) < 64 && fabs(predoffy) < 64)       // (under 1/1000 of a unit)
+            predoffx = predoffy = 0;
+        sd_predcorrections += compared && (ex || ey);
+    }
     predframes++;
     localview = pred_lv;        // (P_MovePlayer's fast-polling bookkeeping: not ours to keep)
     mo->interp = true;
@@ -2386,6 +2440,16 @@ void SD_PredictEnd(void)
     }
     *pl = pred_pl;
     prndindex = pred_prnd;
+}
+
+// The drawn view of a predicted player: a correction still fading out
+// (R_SetupFrame).
+void SD_PredictView(const player_t *player, fixed_t *x, fixed_t *y)
+{
+    if (!predicted || player != &players[consoleplayer])
+        return;
+    *x += (fixed_t) predoffx;
+    *y += (fixed_t) predoffy;
 }
 
 // Is this player drawn where its own moves will take it (the camera follows

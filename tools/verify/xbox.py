@@ -20,8 +20,9 @@ from browser import launch, new_page  # noqa: E402
 
 SPEC = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, '..', '..', 'sources', 'wiki info', 'xboxspec')
 D2DIR = sys.argv[2] if len(sys.argv) > 2 else r'D:\SteamLibrary\steamapps\common\Doom 2\base'
+D1DIR = sys.argv[3] if len(sys.argv) > 3 else r'D:\SteamLibrary\steamapps\common\Ultimate Doom\base'
 WPORT = PORT + 1
-FILES = {'sewers.wad': SPEC, 'betray.wad': SPEC, 'doom2.wad': D2DIR}
+FILES = {'sewers.wad': SPEC, 'betray.wad': SPEC, 'doom2.wad': D2DIR, 'doom.wad': D1DIR}
 
 fails = []
 
@@ -71,8 +72,10 @@ START = """async ([which, map, lines]) => {
   const L = await import('/src/wads/library.js');
   let iwad, ep;
   if (which === 'doom1') { iwad = C.iwadById('doom1'); ep = iwad.episodes[0]; }
+  else if (which === 'doom') { iwad = L.iwadGame(L.library.list({ kind: 'iwad' }).find((x) => x.game === 'doom')); ep = iwad.episodes[0]; }
   else { iwad = L.iwadGame(L.library.list({ kind: 'iwad' }).find((x) => x.game === 'doom2')); ep = iwad.episodes[0]; }
   const listed = C.mapsOf(iwad, ep).map((m) => m.label);
+  const named = C.mapsOf(iwad, ep, { xbox: true }).map((m) => m.label);
   const old = __shell.engine;
   await __shell.startGame(iwad, { ...ep, map }, 2);
   const t0 = Date.now();
@@ -80,12 +83,16 @@ START = """async ([which, map, lines]) => {
     const e = __shell.engine;
     const s = e && e !== old && e.running ? Array.from(e.gameStatus()) : null;
     if (s && s[0] === 0 && s[5] > 5) {
-      return { listed, state: s[0], episode: s[1], map: s[2], mode: s[51], xbox: s[52],
-        lines: Object.fromEntries(lines.map((n) => [n, e.mod._sharedoom_line_special(n)])) };
+      await new Promise((r) => setTimeout(r, 500));
+      const m = e.mod;
+      return { listed, named, state: s[0], episode: s[1], map: s[2], mode: s[51], xbox: s[52],
+        lines: Object.fromEntries(lines.map((n) => [n, m._sharedoom_line_special(n)])),
+        music: m.UTF8ToString(m._sharedoom_music_playing()),
+        things: Object.fromEntries([84, 65, 3005, 3006].map((t) => [t, m._sharedoom_count_things(t)])) };
     }
     await new Promise((r) => setTimeout(r, 300));
   }
-  return { listed, timeout: true };
+  return { listed, named, timeout: true };
 }"""
 
 
@@ -120,21 +127,67 @@ def main():
               const { Wad } = await import('/src/wad/wad.js'); return new Wad(out).lumps.map((l) => l.name + ':' + l.size).join(' ');
             } catch (e) { return 'ERR ' + e.message + ' ' + e.stack; } }'''))
         check('shareware: Knee-Deep in the Dead lists E1M10 Sewers', 'E1M10 Sewers' in (r.get('listed') or []), (r.get('listed') or [])[-2:])
+        sp = page.evaluate("async () => (await import('/src/shell/screens.js')).screens(__shell).newGame().items().map((i) => i.label).filter(Boolean)")
+        check('Singleplayer does not list the Xbox levels\' WADs as add-ons', not any('Sewers' in x or 'Betray' in x for x in sp), [x for x in sp if 'Sewers' in x or 'Betray' in x])
         check('shareware E1M1 plays with sdxbox.wad (no "-file with the shareware")', r.get('map') == 1 and not any('shareware' in l and 'cannot' in l.lower() for l in log), r)
         check('shareware E1M1 line 272 (the courtyard wall): the Xbox secret exit switch (51)', (r.get('lines') or {}).get('272') == 51, r.get('lines'))
+        n = len(log)
         r = page.evaluate(START, ['doom1', 10, [268]])
         check('E1M10 Sewers plays', r.get('episode') == 1 and r.get('map') == 10, r)
+        check('Sewers plays E2M1\'s music', r.get('music') == 'e2m1', r.get('music'))
+        missing = [l for l in log[n:] if 'not found' in l]
+        check('shareware Sewers: every texture and flat there (Freedoom: Phase 1 fills in episode 3\'s)', not missing, missing[:3])
+        check('shareware Sewers: its Cacodemons and Lost Souls are there', (r.get('things') or {}).get('3005', 0) > 0 and (r.get('things') or {}).get('3006', 0) > 0, r.get('things'))
+        pic = page.evaluate('''async () => { const X = await import('/src/wad/xbox.js'); const W = await import('/src/wad/wad.js'); const S = await import('/src/storage/wads.js');
+          const w = await S.wad('doom1.wad'); const st = new W.WadStack([w]); const pic = X.namePicture(st, 'Sewers'); const pal = w.lump('PLAYPAL');
+          const p = new DataView(pic.buffer); const cols = p.getInt16(0, true); let grey = 0, other = 0;
+          for (let x = 0; x < cols; x++) { let o = p.getInt32(8 + 4 * x, true); while (pic[o] !== 255) { const n = pic[o + 1];
+            for (let k = 0; k < n; k++) { const c = pic[o + 3 + k]; const [R, G, B] = [pal[3 * c], pal[3 * c + 1], pal[3 * c + 2]]; if (Math.abs(R - G) < 12 && Math.abs(G - B) < 12) grey++; else other++; }
+            o += n + 4; } }
+          return [grey, other]; }''')
+        check('the level-name picture is white and grey, as the intermission\'s', pic[0] > 0 and pic[1] == 0, pic)
+
+        d1 = find(D1DIR, 'doom.wad')
+        if d1:
+            page.evaluate(ADD, [f'http://127.0.0.1:{WPORT}/doom.wad', 'doom.wad', None])
+            n = len(log)
+            r = page.evaluate(START, ['doom', 10, [268]])
+            check('The Ultimate Doom: E1M10 Sewers plays, with E2M1\'s music', r.get('map') == 10 and r.get('music') == 'e2m1', {k: r.get(k) for k in ('map', 'music', 'things')})
+            missing = [l for l in log[n:] if 'not found' in l]
+            check('The Ultimate Doom: Sewers has every texture and flat', not missing, missing[:3])
+        else:
+            print('SKIP The Ultimate Doom: no doom.wad in', D1DIR)
 
         d2 = find(D2DIR, 'doom2.wad')
         if d2:
             page.evaluate(ADD, [f'http://127.0.0.1:{WPORT}/doom2.wad', 'doom2.wad', None])
             r = page.evaluate(START, ['doom2', 2, [283]])
-            check('Doom II lists MAP33 Betray', 'MAP33 Betray' in (r.get('listed') or []), (r.get('listed') or [])[-2:])
+            check('Doom II lists MAP33 (labelled as its other maps)', (r.get('listed') or [])[-1:] == ['MAP33'], (r.get('listed') or [])[-2:])
             check('MAP02 line 283: the Xbox secret exit switch (51)', (r.get('lines') or {}).get('283') == 51, r)
             r = page.evaluate(START, ['doom2', 33, [0]])
             check('MAP33 Betray plays', r.get('map') == 33 and r.get('state') == 0, r)
+            check('Betray plays the text screens\' music (READ_M)', r.get('music') == 'read_m', r.get('music'))
+            check('Betray has its four Wolfenstein SS (not chaingunners)', (r.get('things') or {}).get('84') == 4, r.get('things'))
         else:
             print('SKIP Doom II: no doom2.wad in', D2DIR)
+        # rooms: the Xbox levels in the map lists, by their own lump (never "E1M0"), with a preview
+        LOBBY = '''async ([iwad, episode, map, sha1]) => {
+          const G = await import('/src/shell/lobby/game.js'); const A = await import('/src/shell/lobby/assets.js');
+          const M = await import('/src/shell/lobby/automap.js'); const N = await import('/src/online/session.js');
+          const g = { ...G.makeGame({ iwad, episode, iwadSha1: sha1 }), map };
+          const opts = G.mapOptions(g);
+          let stack = null; const t0 = Date.now();
+          while (!(stack = A.assets.game(g)) && Date.now() - t0 < 15000) await new Promise((r) => setTimeout(r, 200));
+          const lump = G.mapLump(g);
+          return { last: opts[opts.length - 1], lump, lines: stack && lump ? M.mapLines(stack, lump)?.lines?.length ?? (M.mapLines(stack, lump) || []).length : -1,
+            warp: ((a) => a.slice(a.indexOf('-warp'), a.indexOf('-warp') + (g.iwad === 'doom2' ? 2 : 3)).join(' '))(N.netArgs(g, { host: true, slots: ['h', 'b'], me: [0] })) };
+        }'''
+        r = page.evaluate(LOBBY, ['doom1', 'doom1.e1', 10, None])
+        check('a room on the shareware: E1M10 Sewers listed, its lump E1M10, warp 1 10, previewed', r['last'] == [10, 'E1M10 Sewers'] and r['lump'] == 'E1M10' and r['warp'] == '-warp 1 10' and r['lines'] > 0, r)
+        if d2:
+            sha = page.evaluate("async () => (await import('/src/wads/library.js')).library.list({ kind: 'iwad' }).find((x) => x.game === 'doom2').sha1")
+            r = page.evaluate(LOBBY, ['doom2', 'doom2', 33, sha])
+            check('a room on Doom II: MAP33 listed as the others are ("MAP33"), previewed', r['last'] == [33, 'MAP33'] and r['lump'] == 'MAP33' and r['lines'] > 0, r)
         check('no page errors', not errors, '; '.join(errors[:3]))
         b.close()
     web.shutdown()

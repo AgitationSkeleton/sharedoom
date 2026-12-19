@@ -16,7 +16,8 @@ import { library, iwadGame, chooseFile } from '../wads/library.js';
 import { saveScreens } from './screens-saves.js';
 import { crtItems } from './crt.js';
 import { scoresScreen } from './screens-scores.js';
-import { ORDERS, LEVELS, mlEpisode } from '../wads/masterlevels.js';
+import { ORDERS, LEVELS, mlEpisode, mlAvailable } from '../wads/masterlevels.js';
+import { mlMaps } from '../wads/mldata.js';
 
 export function screens(app) {
   const S = {};
@@ -141,7 +142,42 @@ export function screens(app) {
   // A game from the Singleplayer menu: a skirmish (FreeDM, LIMEWAR, the Deathmatch episodes)
   // starts at once on I'm too young to die (the bots have their own skill); the rest asks.
   S.play = (iwad, ep) => (ep.ml === 'menu' ? app.menu.push(S.masterLevels(iwad))
-    : isSkirmish(iwad, ep) ? app.startGame(iwad, ep, 0) : app.menu.push(S.skill(iwad, ep)));
+    : isSkirmish(iwad, ep) ? startDeathmatch(iwad, ep) : app.menu.push(S.skill(iwad, ep)));
+
+  // A game's own Deathmatch asks which episode to start from when there is more than one: an ExMy
+  // game's episodes (the rotation starts there and goes on through the rest), Doom II's Hell on
+  // Earth, No Rest for the Living and the Master Levels (each its own maps; secret maps left out).
+  const startDeathmatch = (iwad, ep) => {
+    const starts = dmStarts(iwad, ep);
+    if (starts.length < 2) return app.startGame(iwad, ep, 0);
+    return app.menu.push({
+      titlePic: iwad.id === 'doom1' ? 'M_EPISOD' : null,
+      title: 'Which Episode?',
+      items: starts.map((s) => ({ type: 'action', label: s.title, run: () => app.startGame(iwad, s.ep, 0) })),
+    });
+  };
+  const dmStarts = (iwad, ep) => {
+    if (!ep.deathmatch || ep.files?.length || !ep.mapset?.length) return [];
+    if (iwad.format === 'ExMy') {
+      const eps = [...new Set(ep.mapset.map((n) => Math.floor(n / 10)))];
+      return eps.map((e) => {
+        const at = ep.mapset.findIndex((n) => Math.floor(n / 10) === e);
+        const title = iwad.episodes.find((x) => x.episode === e && !x.deathmatch && !x.files?.length)?.title || `Episode ${e}`;
+        return { title, ep: { ...ep, id: `${ep.id}.e${e}`, episode: e, map: 1, mapset: [...ep.mapset.slice(at), ...ep.mapset.slice(0, at)] } };
+      });
+    }
+    const out = [{ title: iwad.episodes.find((x) => !x.deathmatch && !x.files?.length && !x.ml)?.title || iwad.title, ep }];
+    const nerve = iwad.episodes.find((x) => x.nerve && x.files?.length);
+    if (nerve) {
+      out.push({ title: nerve.title, ep: { ...nerve, id: 'doom2.nerve.dm', deathmatch: true, map: 1, mapset: [1, 2, 3, 4, 5, 6, 7, 8] } });
+    }
+    if (iwad.game === 'doom2' && mlAvailable()) {
+      const ml = mlEpisode(ORDERS[0].id);
+      const mapset = mlMaps(ORDERS[0].id).map((m) => m.map).filter((n) => n <= 20);
+      out.push({ title: 'Master Levels', ep: { ...ml, id: `${ml.id}.dm`, title: 'Master Levels', deathmatch: true, map: mapset[0], mapset } });
+    }
+    return out;
+  };
 
   // The Master Levels (Doom II's episode once the player has them all, src/wads/masterlevels.js):
   // played through in one of the releases' orders, or one level at a time (back here after it).

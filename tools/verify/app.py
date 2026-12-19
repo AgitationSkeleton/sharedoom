@@ -15,6 +15,7 @@ client/node_modules/electron instead.
 """
 import argparse, os, shutil, subprocess, sys, time
 from playwright.sync_api import sync_playwright
+import browser  # noqa: F401,E402  (every process it starts: no window of its own)
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 CLIENT = os.path.join(ROOT, 'client')

@@ -1668,3 +1668,32 @@ void R_DrawMasked (void)
 
 
 
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+// [sharedoom] Where player p is drawn this frame, as R_ProjectSprite places
+// its sprite (between its last two tics): [x, y, frames drawn, in game].
+// tools/verify/movesmooth.py watches another player walk with it.
+EMSCRIPTEN_KEEPALIVE int *sharedoom_player_drawn (int p)
+{
+    static int out[4];
+    extern int sd_framesdrawn;
+    mobj_t *mo = (p >= 0 && p < MAXPLAYERS && playeringame[p]) ? players[p].mo : NULL;
+
+    out[2] = sd_framesdrawn;
+    out[3] = mo != NULL;
+    if (!mo)
+	return out;
+    if (crispy->uncapped && mo->interp == true && leveltime > oldleveltime)
+    {
+	out[0] = LerpFixed(mo->oldx, mo->x);
+	out[1] = LerpFixed(mo->oldy, mo->y);
+    }
+    else
+    {
+	out[0] = mo->x;
+	out[1] = mo->y;
+    }
+    return out;
+}
+#endif

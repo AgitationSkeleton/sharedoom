@@ -1111,6 +1111,9 @@ void R_SetupFrame (player_t* player)
         viewx = LerpFixed(player->mo->oldx, player->mo->x);
         viewy = LerpFixed(player->mo->oldy, player->mo->y);
         viewz = LerpFixed(player->oldviewz, player->viewz);
+#ifdef __EMSCRIPTEN__
+        SD_PredictView(player, &viewx, &viewy); // [sharedoom] online: a correction fading out
+#endif
         if (use_localview)
         {
             viewangle = (player->mo->angle + localview.angle -

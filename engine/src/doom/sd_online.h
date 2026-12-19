@@ -24,6 +24,7 @@ extern boolean sd_predicting;      // own moves run for a frame: no pickups, lin
 void SD_PredictBegin(void);        // around D_Display: own moves ahead of the host
 void SD_PredictEnd(void);
 boolean SD_Predicted(const struct player_s *player);
+void SD_PredictView(const struct player_s *player, fixed_t *x, fixed_t *y); // R_SetupFrame: a correction fading out
 boolean SD_OnlineShotHeard(void *origin, int sfx);   // S_StartSound: a shot's sound played ahead already
 
 #else

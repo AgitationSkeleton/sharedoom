@@ -11,6 +11,9 @@ import { wad } from '../../storage/wads.js';
 import { iwadInfo } from '../catalog.js';
 import { library } from '../../wads/library.js';
 import { ML_SHA1, mlOrderOf } from '../../wads/mldata.js';
+import { xboxLevelFor, xboxLevelWad } from '../../wad/xbox.js';
+
+const XBOX_IDS = { sewers: 'xbox-sewers', betray: 'xbox-betray' };
 
 // Doom's player colours: green is the sprite's own range (0x70), the others
 // come from its translation tables (r_draw.c R_InitTranslationTables).
@@ -51,6 +54,12 @@ export const assets = {
           else if (r.sha1 && library.has(r.sha1)) wads.push(new Wad(await library.get(r.sha1), r.name));
         } catch (e) { /* not here yet: drawn without it */ }
       }
+      // (the Xbox level in its slot, E1M10 / MAP33, from this page's copy: src/wad/xbox.js)
+      try {
+        const which = !refs.some((r) => r.bundled || r.episode) && xboxLevelFor(iwadInfo(game.iwad)?.id || game.iwad);
+        const have = which && library.find({ catalogId: XBOX_IDS[which] });
+        if (have) wads.push(xboxLevelWad(which, await library.get(have.sha1)));
+      } catch (e) { /* drawn without it */ }
       return wads;
     });
   },

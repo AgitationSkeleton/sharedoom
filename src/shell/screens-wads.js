@@ -15,7 +15,7 @@
 // Also: the Singleplayer rows for library IWADs and PWADs (libraryGames) and the credits page for
 // the catalog (wadCredits).
 
-import { library, catalog, idgames, IWAD_KINDS, basesFor, iwadNeeds, iwadGame, pwadEpisodes, SORT_NAMES } from '../wads/library.js';
+import { library, catalog, idgames, IWAD_KINDS, basesFor, iwadNeeds, iwadGame, pwadEpisodes, SORT_NAMES, isNerve } from '../wads/library.js';
 import { IWADS } from './catalog.js';
 import { mlAvailable, isMlEntry } from '../wads/masterlevels.js';
 import { clone } from './theme.js';
@@ -384,6 +384,8 @@ function textItems(texts) {
  * Library rows for the Singleplayer menu: your IWADs as games, your PWADs as
  * add-ons (pick the IWAD, then the skill), and the WADs tab itself.
  */
+const isHelper = (e) => !!e.catalogId && !!catalog.list({ helpers: true }).find((c) => c.id === e.catalogId)?.helper;
+
 export function libraryGames(app, S) {
   // (Doom II: the Master Levels are an episode once all of them are in the library; their own menu)
   const withMl = (g) => (g.game === 'doom2' && mlAvailable()
@@ -452,7 +454,9 @@ export function libraryGames(app, S) {
         run: () => (open ? (g().extra ? task(app.menu, g().title, () => g().extra(), () => open(g())) : open(g())) : startIwad(g())) };
     }),
     // (the Master Levels' own files are played from Doom II's Master Levels episode)
-    pwads: () => library.list({ kind: 'pwad' }).filter((e) => e.maps.length && !(isMlEntry(e) && mlAvailable())).map((e) => ({
+    // (not the catalog's helpers: the Xbox levels' WADs are played in their Xbox slots, src/wad/xbox.js)
+    // (nor No Rest for the Living: Doom II's own episode, library.js iwadGame)
+    pwads: () => library.list({ kind: 'pwad' }).filter((e) => e.maps.length && !(isMlEntry(e) && mlAvailable()) && !isHelper(e) && !isNerve(e)).map((e) => ({
       type: 'action', label: e.author ? `${e.title.slice(0, 22)}  by ${e.author.split(',')[0].slice(0, 16)}` : e.title.slice(0, 30),
       run: () => openPwad(e),
     })),

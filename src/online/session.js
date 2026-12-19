@@ -74,9 +74,9 @@ export function netArgs(game, { host, slots, me, dropin, code = '' }) {
   if (iwad.format === 'ExMy') {
     // episode: a number, an episode id (the lobby's), or folded into map as e*10+m
     const ep = Number.isInteger(game.episode) ? int(game.episode, 1, 9, 1)
-      : map > 9 ? Math.floor(map / 10)
+      : map > 10 ? Math.floor(map / 10)
       : (typeof game.episode === 'string' && iwad.episodes ? episodeById(iwad, game.episode)?.episode : 0) || iwad.episodes?.[0]?.episode || 1;
-    a.push('-warp', String(ep || 1), String(map > 9 ? map % 10 : map));
+    a.push('-warp', String(ep || 1), String(map > 10 ? map % 10 : map));   // (10: E1M10, the Xbox's Sewers)
   } else {
     a.push('-warp', String(map).padStart(2, '0'));
   }

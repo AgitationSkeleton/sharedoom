@@ -63,7 +63,7 @@ const upstream = SERVER ? null : await startUpstream(UP_PORT);
 // wrangler runs workerd as a child: stop the whole tree (only what this test started)
 function stopWrangler() {
   if (!wrangler) return;
-  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(wrangler.pid), '/T', '/F'], { stdio: 'ignore' });
+  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(wrangler.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
   else wrangler.kill();
   wrangler = null;
 }
@@ -76,7 +76,7 @@ if (!SERVER) {
   }
   wrangler = spawn(process.execPath, [js, 'dev', '--port', String(PORT), '--ip', '127.0.0.1', '--show-interactive-dev-session=false',
     '--var', `DISCORD_WEBHOOK:http://127.0.0.1:${HOOK_PORT}/hook`, '--var', `NAME_RULES:${RULES}`, '--var', `SCORES_ADMIN:${ADMIN}`,
-    '--var', 'SCORES_TEST:1', '--persist-to', STATE, ...upstreamVars(UP_PORT)], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+    '--var', 'SCORES_TEST:1', '--persist-to', STATE, ...upstreamVars(UP_PORT)], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let out = '';
   wrangler.stdout.on('data', (d) => { out += d; });
   wrangler.stderr.on('data', (d) => { out += d; });
@@ -518,7 +518,7 @@ try {
   const tokFile = path.join(os.tmpdir(), `sd-admin-${process.pid}.txt`);
   writeFileSync(tokFile, ADMIN);
   const cli = (...args) => spawnSync(process.execPath, [path.join(ROOT, '..', 'tools', 'scores-admin.mjs'), '--server', SERVER, ...args],
-    { env: { ...process.env, SCORES_ADMIN_FILE: tokFile }, encoding: 'utf8' });
+    { env: { ...process.env, SCORES_ADMIN_FILE: tokFile }, encoding: 'utf8', windowsHide: true });
   const cl = cli('list', '--table', 'dm');
   const cr = cli('remove', '--table', 'dm', '--all');
   rmSync(tokFile, { force: true });

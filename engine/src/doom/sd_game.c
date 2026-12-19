@@ -571,3 +571,17 @@ SD_EXPORT int sharedoom_line_special(int n)
 {
     return (gamestate == GS_LEVEL && n >= 0 && n < numlines) ? lines[n].special : -1;
 }
+
+// [sharedoom] how many things of this editor number the level has now (tests: tools/verify/xbox.py)
+SD_EXPORT int sharedoom_count_things(int doomednum)
+{
+    thinker_t *th;
+    int n = 0;
+
+    if (gamestate != GS_LEVEL)
+        return -1;
+    for (th = thinkercap.next; th != &thinkercap; th = th->next)
+        if (th->function.acp1 == (actionf_p1) P_MobjThinker && ((mobj_t *) th)->info->doomednum == doomednum)
+            n++;
+    return n;
+}

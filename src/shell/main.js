@@ -255,8 +255,9 @@ async function xboxEntry(iwad, iwadBytes) {
   if (!have) return null;
   try {
     const level = await library.get(have.sha1);
-    const e2m1 = which === 'sewers' ? (await wad('freedoom1.wad')).lump('D_E2M1') : null;
-    const bytes = buildXboxWad(gameOf(iwad), iwadBytes, level, { e2m1 });
+    // (the shareware lacks episode 3's art and E2M1's music: Freedoom: Phase 1's fills them in)
+    const fill = which === 'sewers' && gameOf(iwad) === 'doom1' ? (await wad('freedoom1.wad')).bytes : null;
+    const bytes = buildXboxWad(gameOf(iwad), iwadBytes, level, { fill });
     return bytes ? { name: XBOX_FILE, bytes } : null;
   } catch (err) { console.warn('Xbox level', err); return null; }
 }

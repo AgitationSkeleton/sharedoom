@@ -505,7 +505,7 @@ export const catalog = {
       const file = BUNDLED[id];
       if (!e && !file) return null;
       const exmy = file ? /^(doom1|freedoom1)\.wad$/.test(file) : IWAD_KINDS[e.base]?.format === 'ExMy';
-      const name = typeof map === 'number' ? (exmy ? `E${Math.floor(map / 10)}M${map % 10}` : `MAP${String(map).padStart(2, '0')}`) : String(map).toUpperCase();
+      const name = typeof map === 'number' ? (exmy ? (map === 10 ? 'E1M10' : `E${Math.floor(map / 10)}M${map % 10}`) : `MAP${String(map).padStart(2, '0')}`) : String(map).toUpperCase();
       if (file) return previewFromWad(await bundledWad(file), name);
       if (metas.has(e.sha1)) return previewFromWad(new Wad(await library.get(e.sha1)), name);
       if (!e.preview) return null;

@@ -106,9 +106,11 @@ export const isCommercialMode = (iwad) => iwad.format === 'MAPxx' && iwad.id !==
 /**
  * The maps of an episode: [{ map, episode, lump, label }]. ExMy episodes have
  * their nine maps; an episode with its own list (LIMEWAR) has that; other
- * MAPxx games MAP01-32.
+ * MAPxx games MAP01-32, and the Xbox levels where they belong (E1M10 Sewers,
+ * MAP33; xbox false leaves them out: the screensaver, which may not have them).
+ * MAP33 is labelled as Doom II's other maps are (number only), its name kept.
  */
-export function mapsOf(iwad, ep) {
+export function mapsOf(iwad, ep, { xbox = true } = {}) {
   const two = (n) => String(n).padStart(2, '0');
   if (ep.maps) return ep.maps.map(([n, title]) => ({ map: n, episode: 0, lump: 'MAP' + two(n), label: `MAP${two(n)} ${title}`, name: title }));
   // (the Xbox levels, src/wad/xbox.js: E1M10 Sewers in Knee-Deep in the Dead, MAP33 Betray in Doom II)
@@ -116,13 +118,13 @@ export function mapsOf(iwad, ep) {
   if (iwad.format === 'ExMy') {
     const out = Array.from({ length: 9 }, (_, i) => ({ map: i + 1, episode: ep.episode || 1, lump: `E${ep.episode || 1}M${i + 1}`,
       label: `E${ep.episode || 1}M${i + 1}` + (ep.names?.[i] ? ' ' + ep.names[i] : ''), name: ep.names?.[i] || null }));
-    if ((game === 'doom' || game === 'doom1') && (ep.episode || 1) === 1 && !ep.files?.length) {
+    if (xbox && (game === 'doom' || game === 'doom1') && (ep.episode || 1) === 1 && !ep.files?.length) {
       out.push({ map: 10, episode: 1, lump: 'E1M10', label: 'E1M10 Sewers', name: 'Sewers' });
     }
     return out;
   }
   const out = Array.from({ length: 32 }, (_, i) => ({ map: i + 1, episode: 0, lump: 'MAP' + two(i + 1), label: 'MAP' + two(i + 1) }));
-  if (game === 'doom2' && !ep.files?.length) out.push({ map: 33, episode: 0, lump: 'MAP33', label: 'MAP33 Betray', name: 'Betray' });
+  if (xbox && game === 'doom2' && !ep.files?.length) out.push({ map: 33, episode: 0, lump: 'MAP33', label: 'MAP33', name: 'Betray' });
   return out;
 }
 

@@ -31,7 +31,7 @@ function gameMaps(iwad) {
   const out = [];
   for (const ep of iwad.episodes) {
     if (ep.files?.length || ep.id?.endsWith('.dm')) continue;
-    let maps = mapsOf(iwad, ep);
+    let maps = mapsOf(iwad, ep, { xbox: false });
     if (iwad.game === 'chex') maps = maps.slice(0, 5);      // Chex Quest has five
     for (const m of maps) out.push({ ep: { ...ep, episode: m.episode || ep.episode, map: m.map }, lump: m.lump, name: m.name });
   }

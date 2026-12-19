@@ -203,7 +203,8 @@ export function mapOptions(g) {
 export function mapLump(g) {
   const iwad = iwadInfo(g.iwad);
   if (!iwad) return null;
-  if (iwad.format === 'ExMy' && g.map > 9) return `E${Math.floor(g.map / 10)}M${g.map % 10}`;
+  // (an added episode's map: e*10+m, always 11 or more; 10 is E1M10, the Xbox's Sewers)
+  if (iwad.format === 'ExMy' && g.map > 10) return `E${Math.floor(g.map / 10)}M${g.map % 10}`;
   return mapsOf(iwad, episodeById(iwad, g.episode)).find((m) => m.map === g.map)?.lump || null;
 }
 
@@ -229,7 +230,7 @@ export function netArgs(game, host, players, bots = 0) {
   const iwad = iwadInfo(game.iwad) || iwadInfo('freedoom2');
   const ep = episodeById(iwad, game.episode);
   const a = ['-sdnet', host ? 'host' : 'join', '-sdplayers', String(players), '-skill', String((game.skill ?? 2) + 1)];
-  if (iwad.format === 'ExMy' && game.map > 9) a.push('-warp', String(Math.floor(game.map / 10)), String(game.map % 10));
+  if (iwad.format === 'ExMy' && game.map > 10) a.push('-warp', String(Math.floor(game.map / 10)), String(game.map % 10));
   else if (iwad.format === 'ExMy') a.push('-warp', String(ep.episode || 1), String(game.map || 1));
   else a.push('-warp', String(game.map || 1).padStart(2, '0'));
   if (game.monsters === false) a.push('-nomonsters');

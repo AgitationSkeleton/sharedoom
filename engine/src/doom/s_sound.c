@@ -1289,3 +1289,12 @@ void S_UpdateStereoSeparation (void)
 		stereo_swing = S_STEREO_SWING;
 	}
 }
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+// [sharedoom] the music playing now, its lump's name without D_ (tests: tools/verify/xbox.py)
+EMSCRIPTEN_KEEPALIVE const char *sharedoom_music_playing(void)
+{
+    return mus_playing && mus_playing->name ? mus_playing->name : "";
+}
+#endif

@@ -20,6 +20,8 @@ installs on PC and Android and plays offline.
   They stay in the browser and are never uploaded.
 - **Skirmish:** FreeDM and LIMEWAR from Singleplayer are deathmatch against 3 bots, to 25
   frags or 10 minutes, with Deathmatch 3.0 rules (weapons stay, items respawn). The maps loop.
+  Each game's Deathmatch entry plays its own levels the same way, starting from the episode you
+  pick (for Doom II also No Rest for the Living and the Master Levels).
 - **Randomizer:** Singleplayer > Randomizer, with PsyDoomX's rules. Every placed monster and
   item can become another; keys, teleport destinations and the Icon of Sin stay. Some monsters
   get a trait (nightmare, drawn with PSX Doom's subtractive blend as in PsyDoom; spectre; or
@@ -105,7 +107,8 @@ The WADs screen works like a workshop:
 Downloaded WADs stay in the browser.
 
 - **The Xbox levels:** E1M10 Sewers (Doom and the shareware) and MAP33 Betray (Doom II), through
-  their secret exits in E1M1 and MAP02, fetched from ClassicDOOM.com on their own.
+  their secret exits in E1M1 and MAP02 or from a room's map list, fetched from ClassicDOOM.com
+  on their own. On the shareware, Sewers' episode 3 art comes from Freedoom: Phase 1.
 - **No Rest for the Living and the Master Levels:** add your own nerve.wad or Master Levels WADs
   and they play as Doom II episodes. They are never sent to other players.
 
