@@ -17,7 +17,7 @@
 - A **Windows XP edition** (ShareDoom-1.0.12-windows-xp.zip): a small launcher that opens ShareDoom in Supermium, a Chromium browser that still runs on old Windows. Supermium is a separate download; the README in the zip explains.
 
 ### Fixes
-- The Randomizer on the shareware no longer crashes on E1M10 Sewers: its Cacodemons and Lost Souls (from Freedoom) are in the pool there, and only there.
+- The Randomizer on the shareware puts Sewers' Cacodemons and Lost Souls (from Freedoom) in its pool on E1M10, and only there.
 - Online play checks the game's packets more strictly: a malformed packet is dropped.
 
 ## v1.0.11

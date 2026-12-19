@@ -25,6 +25,9 @@ WPORT = PORT + 1
 FILES = {'sewers.wad': SPEC, 'betray.wad': SPEC, 'doom2.wad': D2DIR, 'doom.wad': D1DIR}
 
 fails = []
+# Sewers' Cacodemon and Lost Soul groups (SEWERS.WAD's E3M1 THINGS 3005 / 3006, one of each group)
+SEWERS_MONSTERS = [(-5650, 3367), (-1258, 5596), (536, 4246), (1049, 4627), (-3664, 4264), (-3283, 3199), (-4600, 2179),
+                   (-2220, 296), (-1842, 3446), (-1246, -211), (-1513, -525), (-2260, -819), (-1126, -2685), (-3503, -3068)]
 
 
 def check(name, ok, info=''):
@@ -141,14 +144,40 @@ def main():
         # and drawn: one of each in front of the player, the game running on (no crash, no missing frame)
         n = len(log)
         seen = page.evaluate('''async () => { const e = __shell.engine, m = e.mod, out = [];
-          for (const t of [14, 18]) {          // MT_HEAD, MT_SKULL
+          for (const t of [14, 18, 32]) {      // MT_HEAD, MT_SKULL, MT_HEADSHOT (the Cacodemon's fireball: BAL2)
             out.push(m._sharedoom_test_spawn(t, 128));
             await new Promise((r) => setTimeout(r, 4000));
             out.push(!!(e.running && e.gameStatus()[0] === 0));
           }
           return out; }''')
         bad = [l for l in log[n:] if re.search(r'error|abort|R_ProjectSprite|R_DrawSprite|missing|exception', l, re.I)]
-        check('shareware Sewers: a Cacodemon and a Lost Soul in view, the game runs on', seen[1] and seen[3] and not bad and not errors, (seen, bad[:3], errors[:1]))
+        check('shareware Sewers: a Cacodemon, a Lost Soul and a Cacodemon fireball in view, the game runs on', seen[1] and seen[3] and seen[5] and not bad and not errors, (seen, bad[:3], errors[:1]))
+
+        # as a player gets there: E1M1, its secret exit, the intermission, then E1M10 with every
+        # Cacodemon and Lost Soul woken in turn (god mode; the player beside each, facing it)
+        r = page.evaluate(START, ['doom1', 1, [272]])
+        page.evaluate('__shell.engine.mod._sharedoom_test_secret_exit()')
+        for _ in range(40):
+            s = page.evaluate('Array.from(__shell.engine.gameStatus())')
+            if s[0] == 0 and s[2] == 10:
+                break
+            page.evaluate('(() => { const e = __shell.engine; e.key(true, 32, 32, 32); setTimeout(() => e.key(false, 32, 32, 32), 100); })()')
+            time.sleep(1.5)
+        check('shareware E1M1 secret exit: E1M10 Sewers', s[0] == 0 and s[1] == 1 and s[2] == 10, s[:3])
+        page.evaluate('(() => { const e = __shell.engine; for (const c of [...\'iddqd\'].map((k) => k.charCodeAt(0))) { e.key(true, c, c, c); e.key(false, c, c, c); } })()')
+        n = len(log)
+        visited, alive = 0, True
+        for x, y in SEWERS_MONSTERS:
+            if page.evaluate(f'__shell.engine.mod._sharedoom_test_warp(0, {x + 96}, {y})'):
+                visited += 1
+            page.evaluate(f'__shell.engine.mod._sharedoom_test_face(0, {x}, {y})')
+            time.sleep(2)
+            alive = page.evaluate('!!(__shell.engine && __shell.engine.running && __shell.engine.gameStatus()[0] === 0)')
+            if not alive:
+                break
+        bad = [l for l in log[n:] if re.search(r'error|abort|R_ProjectSprite|R_DrawSprite|exception', l, re.I)]
+        check(f'shareware Sewers by the secret exit: beside each of its Cacodemons and Lost Souls ({visited} of {len(SEWERS_MONSTERS)}), the game runs on',
+              alive and visited == len(SEWERS_MONSTERS) and not bad and not errors, (bad[:2], errors[:1]))
 
         # the Randomizer on the shareware: the Freedoom Cacodemon and Lost Soul in its pool on E1M10
         # only (elsewhere a seed rolls the same with or without Sewers downloaded)
