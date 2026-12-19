@@ -36,6 +36,27 @@ def check(name, ok, info=''):
         fails.append(name)
 
 
+def doom1_kinds():
+    """The thing types (mobjtype numbers) a shareware game can show: those whose first picture is in the
+    shareware or in Freedoom: Phase 1 (Sewers brings the sets the shareware lacks). From the engine's
+    info.c and the WADs themselves; Doom II's own (the Arch-Vile and the rest) are in neither."""
+    import struct
+    src = open(os.path.join(ROOT, 'engine', 'src', 'doom', 'info.c'), encoding='latin1').read()
+    names = re.findall(r'"([A-Z0-9]{4})"', src[src.index('sprnames'):src.index('state_t')])
+    states = {m.group(2): m.group(1) for m in re.finditer(r'\{SPR_(\w+),[^\n]*//\s*(S_\w+)', src)}
+    spawn = [re.search(r'\n\s*(S_\w+),\s*// spawnstate', b).group(1)
+             for b in re.split(r'\n\s*\{\s*// MT_', src[src.index('mobjinfo_t mobjinfo'):])[1:]]
+    have = set()
+    for w in ('doom1.wad', 'freedoom1.wad'):
+        b = open(os.path.join(ROOT, 'wads', w), 'rb').read()
+        n, off = struct.unpack('<ii', b[4:12])
+        lumps = [b[off + 16 * i + 8:off + 16 * i + 16].rstrip(b'\0').decode('latin1') for i in range(n)]
+        first = next(i for i, x in enumerate(lumps) if x in ('S_START', 'SS_START'))
+        last = next(i for i, x in enumerate(lumps) if x in ('S_END', 'SS_END'))
+        have |= {x[:4] for x in lumps[first + 1:last]}      # (sprites only: FIRE is no flat's FIREBLU)
+    return [t for t, st in enumerate(spawn) if t > 0 and states.get(st) in have and names]
+
+
 def find(folder, name):
     for f in os.listdir(folder) if os.path.isdir(folder) else []:
         if f.lower() == name:
@@ -178,6 +199,22 @@ def main():
         bad = [l for l in log[n:] if re.search(r'error|abort|R_ProjectSprite|R_DrawSprite|exception', l, re.I)]
         check(f'shareware Sewers by the secret exit: beside each of its Cacodemons and Lost Souls ({visited} of {len(SEWERS_MONSTERS)}), the game runs on',
               alive and visited == len(SEWERS_MONSTERS) and not bad and not errors, (bad[:2], errors[:1]))
+
+        # and every kind of thing there is, in view one after another: each one's picture is in the
+        # shareware or comes in with Sewers (Freedoom: Phase 1's sets the shareware lacks, all of them;
+        # one missing was "R_ProjectSprite: invalid sprite frame 114:0": the red skull pillar, thing 37)
+        n = len(log)
+        kinds = doom1_kinds()
+        spawned = page.evaluate('''async (kinds) => { const m = __shell.engine.mod; let n = 0;
+          for (const t of kinds) {
+            if (!m._sharedoom_test_spawn(t, 96)) break;
+            n++;
+            await new Promise((r) => setTimeout(r, 120));
+            if (!(__shell.engine.running && __shell.engine.gameStatus()[0] === 0)) return -t;
+          }
+          return n; }''', kinds)
+        bad = [l for l in log[n:] if re.search(r'error|abort|R_ProjectSprite|R_DrawSprite|exception', l, re.I)]
+        check(f'shareware Sewers: every kind of Doom 1 thing drawn in view ({spawned} of {len(kinds)}), the game runs on', spawned == len(kinds) and len(kinds) > 80 and not bad and not errors, (spawned, bad[:2], errors[:1]))
 
         # the Randomizer on the shareware: the Freedoom Cacodemon and Lost Soul in its pool on E1M10
         # only (elsewhere a seed rolls the same with or without Sewers downloaded)

@@ -150,8 +150,6 @@ function between(w, starts, ends) {
 const TEX_ANIMS = [['BLODGR1', 'BLODGR4'], ['SLADRIP1', 'SLADRIP3'], ['BLODRIP1', 'BLODRIP4'], ['FIREWALA', 'FIREWALL'],
   ['GSTFONT1', 'GSTFONT3'], ['FIRELAV3', 'FIRELAVA'], ['FIREMAG1', 'FIREMAG3'], ['FIREBLU1', 'FIREBLU2'], ['ROCKRED1', 'ROCKRED3']];
 const FLAT_ANIMS = [['NUKAGE1', 'NUKAGE3'], ['FWATER1', 'FWATER4'], ['SWATER1', 'SWATER4'], ['LAVA1', 'LAVA4'], ['BLOOD1', 'BLOOD3']];
-// the things Sewers has that the shareware has no pictures for (the Cacodemon, the Lost Soul)
-const THING_SPRITES = { 3005: ['HEAD'], 3006: ['SKUL'], 16: ['CYBR'], 7: ['SPID'], 2004: ['PLAS'], 2006: ['BFUG'] };
 
 /** A run's members, in the source's order (the texture or flat list between its first and last). */
 function runOf(order, [first, last]) {
@@ -224,15 +222,12 @@ export function fillFrom(iwad, levelLumpList, src) {
     for (const f of srcFlats) if (wantFlats.has(f.name) && !haveFlats.has(f.name)) out.push([f.name, f.data.slice()]);
     out.push(['F_END', new Uint8Array(0)]);
   }
-  // sprites: whole sets the level's things need and the IWAD has none of
-  const th = lev.get('THINGS');
+  // sprites: every set the IWAD has none of, as if the source lay under it (Freedoom: Phase 1 under the
+  // shareware: 52 sets, 1.6 MB). Not only those a level's things show at first: a thing's other states,
+  // what it fires and the level's decorations all need theirs, and one missing set was
+  // "R_ProjectSprite: invalid sprite frame" once it came into view (Sewers' red skull pillar, thing 37)
   const haveSprites = new Set(between(iwad, ['S_START', 'SS_START'], ['S_END', 'SS_END']).map((x) => x.name.slice(0, 4)));
-  const wantSprites = new Set();
-  for (let o = 0; th && o + 10 <= th.length; o += 10) {
-    const type = th[o + 6] | (th[o + 7] << 8);
-    for (const sp of THING_SPRITES[type] || []) if (!haveSprites.has(sp)) wantSprites.add(sp);
-  }
-  const sprites = between(src, ['S_START', 'SS_START'], ['S_END', 'SS_END']).filter((x) => wantSprites.has(x.name.slice(0, 4)));
+  const sprites = between(src, ['S_START', 'SS_START'], ['S_END', 'SS_END']).filter((x) => !haveSprites.has(x.name.slice(0, 4)));
   if (sprites.length) out.push(['S_START', new Uint8Array(0)], ...sprites.map((x) => [x.name, x.data.slice()]), ['S_END', new Uint8Array(0)]);
   // sounds the IWAD has none of (the Cacodemon's and the Lost Soul's among them)
   for (const l of src.lumps) if (/^DS/.test(l.name) && l.size > 0 && !iwad.has(l.name)) out.push([l.name, src.bytes.subarray(l.pos, l.pos + l.size).slice()]);

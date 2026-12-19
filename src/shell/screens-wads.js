@@ -314,7 +314,7 @@ export function wadsTab(menu, { mode = 'single', onPick = null, isPicked = null,
       const mine = library.list({ subscribed: false }).filter((e) => e.kind !== 'deh');
       return [
         ...mine.map((e) => cardItem(fromStored(e), { button: 'delete' })),
-        ...(mine.length ? [] : [P('No uploads yet. IWADs (Doom, Doom II, Final Doom, Chex Quest) and PWADs stay on this device.', { center: true, color: 'gray' })]),
+        ...(mine.length ? [] : [P('No uploads yet.', { center: true, color: 'gray' })]),
       ];
     }
     // idgames
@@ -479,7 +479,6 @@ export function wadCredits() {
   return {
     title: 'Add-on WADs', page: true,
     items: () => [
-      P('Downloaded from their archives when you ask; not shipped with ShareDoom.', { center: true, color: 'gray' }),
       ...catalog.list({ helpers: true }).flatMap((c) => [
         RULE,
         H(`${c.title} (${c.year})`),

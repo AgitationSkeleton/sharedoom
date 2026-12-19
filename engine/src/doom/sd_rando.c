@@ -347,12 +347,14 @@ static boolean StateDrawable(statenum_t s)
 // A sprite only ShareDoom's Xbox levels bring (sdxbox.wad: Sewers' Cacodemons and Lost Souls on
 // the shareware, src/wad/xbox.js). Outside E1M10 the pool never counts it, so a seed rolls the
 // same layout whether this device has downloaded Sewers or not (every node of a room the same);
-// on E1M10 itself, which every player there has, they are in it.
+// on E1M10 itself, which every player there has, Sewers' own monsters (the Cacodemon and the Lost
+// Soul) are in it. (sdxbox.wad carries every sprite set Freedoom: Phase 1 has and the shareware
+// lacks: the rest, the Cyberdemon's and the Spider Mastermind's among them, stay out everywhere.)
 static boolean XboxOnlySprite(int spr)
 {
     const int lump = firstspritelump + sprites[spr].spriteframes[0].lump[0];
 
-    if (gamemode != commercial && gameepisode == 1 && gamemap == 10)
+    if (gamemode != commercial && gameepisode == 1 && gamemap == 10 && (spr == SPR_HEAD || spr == SPR_SKUL))
     {
         return false;
     }

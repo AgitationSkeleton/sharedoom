@@ -1,2 +1,2 @@
 ### Fixes
-- Phones and tablets: the game is drawn to fit the screen again. 1.0.12 drew it zoomed into a corner on screens with a pixel ratio above 2 (most phones, iPhones and iPads).
+- E1M10 Sewers on the shareware no longer crashes when the red skull pillars come into view. Sewers now brings every Freedoom: Phase 1 picture the shareware lacks, not only its monsters.
