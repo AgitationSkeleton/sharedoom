@@ -3,7 +3,7 @@ never on real hardware; the master server's /ghosts routes are stubbed in the pa
 
     SHAREDOOM_TEST_PORT=8807 "C:/Program Files/Python313/python.exe" tools/verify/rando.py
 
-Randomizer: the Singleplayer entry sits above Add-ons / WADs and lists the IWADs without FreeDM
+Randomizer: the Singleplayer entry sits below Add-ons and lists the IWADs without FreeDM
 and LIMEWAR; a seed rolls the same layout every time, another seed another one; keys and
 teleport destinations stay, no new permanent blockers (PsyDoomX's rules); E1M8's Barons and
 MAP07's Mancubi stay killable and still trigger their floors; no Save/Load; a Doom 1 game asks
@@ -361,7 +361,7 @@ def main():
 
         r = page.evaluate(MENU)
         sp = r['sp']
-        check('Randomizer sits right above Add-ons / WADs', 'Randomizer' in sp and sp.index('Randomizer') + 1 == sp.index('Add-ons / WADs'), sp)
+        check('Randomizer sits right below Add-ons (the IWADs above)', 'Randomizer' in sp and sp.index('Randomizer') == sp.index('Add-ons') + 1, sp)
         names = [x for x in r['rando'] if x in ('Doom Shareware', 'Freedoom: Phase 1', 'Freedoom: Phase 2', 'FreeDM', 'LIMEWAR')]
         check('Randomizer lists the IWADs without FreeDM and LIMEWAR', names == ['Doom Shareware', 'Freedoom: Phase 1', 'Freedoom: Phase 2'], r['rando'])
         check('episodes, then the skill screen', r['epTitle'] == 'Which Episode?' and r['skillTitle'] == 'Choose Skill Level', f"{r['epTitle']} / {r['skillTitle']}")

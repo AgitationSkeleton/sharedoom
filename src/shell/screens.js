@@ -52,6 +52,8 @@ export function screens(app) {
       })),
       ...lib.iwads(),
       { type: 'gap' },
+      // (the root is for the games themselves, and LIMEWAR, ShareDoom's own deathmatch episode;
+      // add-ons have a folder of their own)
       ...PWADS.map((p) => ({
         type: 'action',
         label: p.author ? `${p.title}  by ${p.author}` : p.title,
@@ -63,11 +65,20 @@ export function screens(app) {
           return extra.length ? app.menu.push(S.base(p, own, extra)) : S.play(own, p.episodes[0]);
         },
       })),
+      { type: 'gap' },
+      { type: 'action', label: 'Add-ons', run: () => app.menu.push(S.addons()) },
+      { type: 'action', label: 'Randomizer', run: () => app.menu.push(S.rando()) },
+      saves.loadItem(),
+    ],
+  });
+
+  // Add-ons: the WADs from the workshop (curated, subscribed, your own), then the workshop itself
+  S.addons = () => ({
+    title: 'Add-ons',
+    items: () => [
       ...lib.pwads(),
       { type: 'gap' },
-      { type: 'action', label: 'Randomizer', run: () => app.menu.push(S.rando()) },
       lib.tab(),
-      saves.loadItem(),
     ],
   });
 

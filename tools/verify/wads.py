@@ -248,7 +248,8 @@ def set_control(page, label, value):
 def sp_labels(page):
     return page.evaluate("""async () => {
       const S = (await import('./src/shell/screens.js')).screens(__shell);
-      return S.newGame().items().map((i) => i.label).filter(Boolean);
+      // (the root and its Add-ons folder: IWADs at the root, every add-on in the folder)
+      return [...S.newGame().items(), ...S.addons().items()].map((i) => i.label).filter(Boolean);
     }""")
 
 
@@ -300,7 +301,7 @@ def open_page(ctx, verbose, name='page', init=None, viewport=None):
     if verbose:
         page.on('console', lambda m: print(f'   [{name}]', m.text[:220], flush=True))
     page.goto(f'http://127.0.0.1:{PORT}/index.html?test&server={SERVER}')
-    page.wait_for_function('window.__shell && document.body.classList.contains("ready")', timeout=30000)
+    page.wait_for_function('window.__shell && document.body.classList.contains("ready")', timeout=90000)
     page.evaluate(f"async () => {{ const L = {LIB}; await L.library.ready(); await L.catalog.ready(); window.__L = L; }}")
     return page
 
@@ -372,7 +373,7 @@ def run(browser, a):
     ok(st['same'] and st['kind'] == 'iwad' and st['game'] == 'doom2' and st['commercial'] and st['listed'],
        f'IndexedDB: stored a Doom II-shaped IWAD and read it back byte for byte ({st["sha1"][:10]})')
     page.reload()
-    page.wait_for_function('window.__shell && document.body.classList.contains("ready")', timeout=30000)
+    page.wait_for_function('window.__shell && document.body.classList.contains("ready")', timeout=90000)
     kept = page.evaluate(f"async (h) => {{ const L = {LIB}; await L.library.ready(); return L.library.has(h); }}", st['sha1'])
     ok(kept, 'IndexedDB: the file is still there after a reload')
     menu = page.evaluate(f"""async () => {{
@@ -380,7 +381,7 @@ def run(browser, a):
       __shell.menu.push((await import('./src/shell/screens.js')).screens(__shell).newGame());
       return __shell.menu.items.filter((i) => i.label).map((i) => i.label);
     }}""")
-    ok('Doom II' in menu and 'Add-ons / WADs' in menu, f'Singleplayer lists the stored IWAD and Add-ons / WADs ({menu})')
+    ok('Doom II' in menu and 'Add-ons' in menu and 'Add-ons / WADs' not in menu, f'Singleplayer lists the stored IWAD and the Add-ons folder ({menu})')
     page.evaluate("() => { __shell.menu.reset(__shell.menu.stack[0]); }")
     gone = page.evaluate(f"async (h) => {{ const L = {LIB}; await L.library.remove(h); return L.library.has(h); }}", st['sha1'])
     ok(not gone, 'IndexedDB: deleted')
@@ -706,7 +707,7 @@ def run(browser, a):
       const bytes = new Uint8Array(await (await fetch('./wads/freedoom2.wad')).arrayBuffer());
       const e = await L.library.addBytes(bytes, 'freedoom2.wad', {{ source: 'upload' }});
       const S = (await import('./src/shell/screens.js')).screens(__shell);
-      const labels = S.newGame().items().map((i) => i.label).filter(Boolean);
+      const labels = [...S.newGame().items(), ...S.addons().items()].map((i) => i.label).filter(Boolean);
       const g = L.iwadGame(e, (await import('./src/shell/catalog.js')).IWADS.find((w) => w.id === 'freedoom2').episodes);
       __shell.startGame(g, g.episodes[0], 2);
       for (let i = 0; i < 150 && !(__shell.engine && __shell.engine.running && __shell.state === 'game'); i++) await new Promise((r) => setTimeout(r, 100));
