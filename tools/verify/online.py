@@ -272,11 +272,26 @@ def main():
             ok(t1 - t0 > 20, f'time runs on in a netgame (tics {t0} -> {t1}, state {host.evaluate("__shell.state")})')
             host.evaluate('__shell.resume()')
 
-            # ---- 2. the host quits: everyone back in the lobby ----------------------------------
+            # ---- 2. the host's Return to Lobby: everyone back in the lobby ------------------------
+            PAUSE = "__shell.S.pause().items.map((i) => i.label).filter(Boolean)"
+            hp, jp = host.evaluate(PAUSE), joiner.evaluate(PAUSE)
+            ok('Return to Lobby' in hp and 'Quit Game' not in hp and 'Back to the Room' in jp, f'pause menus in a room: host {hp}, member {jp}')
             host.evaluate('__shell.quitToTitle()')
             ok(wait(host, LOBBY, 15000), 'the host quits the game: back in the lobby')
             ok(wait(joiner, LOBBY, 15000), 'and so is the joiner: the room stays')
             ok(joiner.evaluate('!__shell.engine || !__shell.engine.netStatus()[0]'), "the joiner's netgame engine is gone (title loop)")
+
+            # ---- the start: the host's call (no Ready) starts with the member not ready ----------
+            host.evaluate("__shell.online.send({ type: 'settings', readyUp: false })")
+            ok(wait(joiner, '__shell.online.room.readyUp === false'), "Start: Host's call reaches the room")
+            joiner.evaluate('__shell.online.ready(false)')
+            time.sleep(0.5)
+            host.evaluate('__shell.onlineUI.start()')
+            ok(wait(host, players_in(2), 60000) and wait(joiner, players_in(2), 60000), "Host's call: the game starts with the member not ready")
+            host.evaluate('__shell.quitToTitle()')
+            wait(host, LOBBY, 15000); wait(joiner, LOBBY, 15000)
+            host.evaluate("__shell.online.send({ type: 'settings', readyUp: true })")
+            ok(wait(joiner, '__shell.online.room.readyUp === true'), 'Start: Everyone ready again')
 
             # ---- 3. bots, and a third page drops into the game under way ------------------------
             host.evaluate('__shell.online.setBotQuota(2)')

@@ -788,6 +788,7 @@ fixed_t fractionaltic;
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#include <emscripten/html5.h>
 #include "sd_web.h"
 
 // [sharedoom] The CRT filter (src/engine/crt.js) draws the frame itself, in
@@ -876,6 +877,15 @@ void I_FinishUpdate (void)
     if (noblit)
         return;
 
+#ifdef __EMSCRIPTEN__
+    // [sharedoom] the canvas is not the size the shell asked for (SDL set it from its CSS box, at
+    // start or on a browser resize): put it right through the resize below
+    if (!need_resize && EM_ASM_INT({ var c = Module['canvas']; return c && $0 > 0 && $1 > 0 && (c.width !== $0 || c.height !== $1) ? 1 : 0; },
+                                   window_width, window_height))
+    {
+        need_resize = true;
+    }
+#endif
     if (need_resize)
     {
         if (SDL_GetTicks() > last_resize_time + RESIZE_DELAY)
@@ -888,6 +898,20 @@ void I_FinishUpdate (void)
             // [sharedoom] the canvas always matches the page's game view;
             // SDL letterboxes inside it. Never reshape the "window".
             flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+#endif
+#ifdef __EMSCRIPTEN__
+            // [sharedoom] SDL sizes the canvas to its CSS box (times the pixel ratio); the shell says
+            // how many pixels it wants (sharedoom_resize: fewer than the box with Video > Quality
+            // light, src/engine/gpu.js), and the browser scales the canvas to its box
+            if (window_width > 0 && window_height > 0
+             && EM_ASM_INT({ var c = Module['canvas']; return c && (c.width !== $0 || c.height !== $1) ? 1 : 0; }, window_width, window_height))
+            {
+                // through SDL (its window size is in CSS pixels: it multiplies by the pixel ratio),
+                // so its renderer takes the new drawable size; then the exact size asked
+                const double pr = emscripten_get_device_pixel_ratio();
+                SDL_SetWindowSize(screen, (int) (window_width / pr + 0.5), (int) (window_height / pr + 0.5));
+                EM_ASM({ var c = Module['canvas']; if (c) { c.width = $0; c.height = $1; } }, window_width, window_height);
+            }
 #endif
             if ((flags & SDL_WINDOW_FULLSCREEN_DESKTOP) == 0)
             {
@@ -1598,6 +1622,11 @@ static void SetVideoMode(void)
 
     // Set the highdpi flag - this makes a big difference on Macs with
     // retina displays, especially when using small window sizes.
+#ifdef __EMSCRIPTEN__
+    // [sharedoom] light video (-sdlowdpi, src/engine/gpu.js): SDL's pixel ratio stays 1, so the
+    // canvas is exactly the size the shell asks for, smaller than the view
+    if (!M_ParmExists("-sdlowdpi"))
+#endif
     window_flags |= SDL_WINDOW_ALLOW_HIGHDPI;
 
     if (fullscreen)

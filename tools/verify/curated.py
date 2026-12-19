@@ -227,7 +227,8 @@ def run(browser, a, cat):
         lump = f'E{ep}M{mp}' if iwad == 'freedoom1' else f'MAP{mp:02d}'
         ok(good, f'{i}: {lump} starts on {iwad} (gamestate, episode, map: {g["gs"]})')
         if i == 'dtwid':
-            ok([e[1:] for e in g['eps']] == [[1, 1], [2, 1], [3, 1]], f'DTWID offers its three episodes ({g["eps"]})')
+            ok([e[1:] for e in g['eps'][:3]] == [[1, 1], [2, 1], [3, 1]] and [e[0] for e in g['eps'][3:]] == ['Deathmatch'],
+               f'DTWID offers its three episodes, then a Deathmatch over its levels ({g["eps"]})')
         page.evaluate("() => __shell.quitToTitle()")
         page.wait_for_timeout(400)
     g = page.evaluate(START, [byid['dtwid']['sha1'], 'freedoom1', 2])

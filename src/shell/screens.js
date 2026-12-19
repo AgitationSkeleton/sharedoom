@@ -17,6 +17,7 @@ import { saveScreens } from './screens-saves.js';
 import { crtItems } from './crt.js';
 import { scoresScreen } from './screens-scores.js';
 import { ORDERS, LEVELS, mlEpisode, mlAvailable } from '../wads/masterlevels.js';
+import { gpuInfo } from '../engine/gpu.js';
 import { mlMaps } from '../wads/mldata.js';
 
 export function screens(app) {
@@ -110,13 +111,26 @@ export function screens(app) {
       ...IWADS.filter((w) => !w.deathmatch).map((w) => ({ type: 'action', label: w.title, run: () => randoIwad(w) })),
       ...lib.iwads((g) => randoIwad(g), (e) => e.game !== 'freedm'),
       { type: 'gap' },
+      { type: 'action', label: 'Add-ons', run: () => app.menu.push(S.randoAddons()) },
+      { type: 'gap' },
       { type: 'text', label: 'Seed', max: 12, placeholder: 'Random', get: () => randoSeedText, set: (v) => { randoSeedText = String(v).trim(); } },
     ],
   });
+  // The Randomizer on an add-on (curated, subscribed or your own: a campaign, never a deathmatch WAD)
+  const randoPlay = (iwad, ep) => app.menu.push(S.skill(iwad, ep, { rando: true }));
+  S.randoAddons = () => ({
+    title: 'Randomizer',
+    items: () => {
+      const list = lib.pwads(randoPlay);
+      return list.length ? list : [P('No add-ons yet: the WADs workshop is under Singleplayer > Add-ons.', { center: true })];
+    },
+  });
+  // An IWAD's campaigns, its add-on episodes too (No Rest for the Living, SIGIL...) and, for Doom II
+  // with all of them, the Master Levels' orders; never a deathmatch
   const randoIwad = (w) => {
-    const eps = w.episodes.filter((e) => !e.files?.length && !e.deathmatch);
-    const play = (iwad, ep) => app.menu.push(S.skill(iwad, ep, { rando: true }));
-    return eps.length > 1 ? app.menu.push(S.episodes({ ...w, episodes: eps }, play)) : play(w, eps[0] || w.episodes[0]);
+    let eps = w.episodes.filter((e) => !e.deathmatch && !e.ml);
+    if ((w.game || w.id) === 'doom2' && mlAvailable()) eps = [...eps, ...ORDERS.map((o) => mlEpisode(o.id))];
+    return eps.length > 1 ? app.menu.push(S.episodes({ ...w, episodes: eps }, randoPlay)) : randoPlay(w, eps[0] || w.episodes[0]);
   };
   const randoStart = (iwad, ep, skill) => {
     const seed = parseSeed(randoSeedText) ?? newSeed();
@@ -338,6 +352,10 @@ export function screens(app) {
       { type: 'choice', label: 'Aspect ratio',
         options: [['fill', 'Fill window'], ['16:9', '16:9'], ['16:10', '16:10'], ['21:9', '21:9'], ['4:3', 'Original 4:3']],
         get: () => settings.aspect, set: (v) => update({ aspect: v }) },
+      // (Light draws a smaller picture the screen scales up, for machines without a graphics
+      // driver; Auto: light on a software renderer, src/engine/gpu.js)
+      { type: 'choice', label: 'Quality', options: [['auto', `Auto (${gpuInfo().software ? 'light' : 'full'})`], ['high', 'Full'], ['low', 'Light']],
+        get: () => settings.videoQuality, set: (v) => update({ videoQuality: v }) },
       { type: 'toggle', label: 'High resolution', get: () => settings.hires, set: (v) => update({ hires: v }) },
       { type: 'toggle', label: 'Smooth framerate', get: () => settings.uncapped, set: (v) => update({ uncapped: v }) },
       { type: 'toggle', label: 'Crosshair', get: () => settings.crosshair, set: (v) => update({ crosshair: v }) },
@@ -567,7 +585,10 @@ export function screens(app) {
       { type: 'action', label: 'Resume', run: () => app.resume() },
       { type: 'action', label: 'Options', run: () => app.menu.push(S.options()) },
       ...saves.pauseItems(),            // (plain single-player games only)
-      { type: 'action', label: 'Quit Game', pic: 'M_QUITG', run: () => app.quitToTitle() },
+      // (in a room: the host's ends the game for everyone, back to the lobby; a member's leaves it alone)
+      ...(app.netgame?.isHost
+        ? [{ type: 'action', label: app.netgame.isHost() ? 'Return to Lobby' : 'Back to the Room', run: () => app.quitToTitle() }]
+        : [{ type: 'action', label: 'Quit Game', pic: 'M_QUITG', run: () => app.quitToTitle() }]),
       ...runInfo(),
     ],
   });

@@ -171,6 +171,7 @@ export class NetSession {
         event: (what, detail) => this.event(what, detail),
         exited: (code, msg) => this.exited(code, msg),
         quit: () => this.quit(),
+        isHost: () => this.isHost,      // (the pause menu: Return to Lobby, or Back to the Room)
       },
     });
     if (!eng || !this.playing) return;

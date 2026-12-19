@@ -410,20 +410,22 @@ export function libraryGames(app, S) {
   // the player's IWADs of the right game that lack levels a PWAD needs (registered Doom for SIGIL)
   const unfit = (entry) => basesFor(entry).flatMap((id) => library.list({ kind: 'iwad', game: id })).filter((e) => !fits(entry, e));
 
-  // An add-on on an IWAD: its episode (or a choice of them: DTWID has three), then the skill.
-  const playOn = (g, entry) => {
-    const eps = pwadEpisodes(entry, g);
-    return eps.length > 1 ? app.menu.push(S.episodes({ ...g, episodes: eps })) : S.play(g, eps[0]);
+  // An add-on on an IWAD: its episode (or a choice of them: DTWID has three; every add-on also has
+  // a Deathmatch), then the skill. play: what picking one does (the Randomizer: its campaigns only)
+  const playOn = (g, entry, play = S.play, campaignOnly = false) => {
+    const eps = pwadEpisodes(entry, g).filter((e) => !campaignOnly || !e.deathmatch);
+    if (!eps.length) return null;
+    return eps.length > 1 ? app.menu.push(S.episodes({ ...g, episodes: eps }, play)) : play(g, eps[0]);
   };
 
-  S.libraryBase = (entry) => ({
+  S.libraryBase = (entry, play = S.play, campaignOnly = false) => ({
     title: entry.title.slice(0, 24), _wads: true,
     items: () => {
       const bases = basesOf(entry);
       const want = basesFor(entry)[0];
       return [
         H('Play on'),
-        ...bases.map((g) => ({ type: 'action', label: g.title, run: () => playOn(g, entry) })),
+        ...bases.map((g) => ({ type: 'action', label: g.title, run: () => playOn(g, entry, play, campaignOnly) })),
         ...(bases.length ? [] : [P(`This needs ${IWAD_KINDS[want].title}. Add your own ${IWAD_KINDS[want].file} first.`, { center: true })]),
         ...(unfit(entry).length ? [P(`Your ${IWAD_KINDS[unfit(entry)[0].game].title} has no ${iwadNeeds(entry).join(', ')}: this needs The Ultimate Doom.`, { center: true, color: 'gray' })] : []),
         ...(IWAD_KINDS[want].commercial && !library.list({ kind: 'iwad', game: want }).length ? [
@@ -438,10 +440,10 @@ export function libraryGames(app, S) {
   // too: only then (or when it needs one they lack) the "Play on" screen. A catalog entry made
   // for a commercial IWAD (SIGIL, Plutonia 2...) always shows it, with the button to add that IWAD.
   const madeFor = (e) => { const c = catalog.get(e.catalogId || e.alt); return !!(c?.bases && IWAD_KINDS[c.bases[0]]?.commercial); };
-  const openPwad = (e) => {
+  const openPwad = (e, play = S.play, campaignOnly = false) => {
     const bases = basesOf(e);
-    if (bases.length && !bases.some((g) => g.commercial) && !madeFor(e)) return playOn(bases[0], e);
-    return app.menu.push(S.libraryBase(e));
+    if (bases.length && !bases.some((g) => g.commercial) && !madeFor(e)) return playOn(bases[0], e, play, campaignOnly);
+    return app.menu.push(S.libraryBase(e, play, campaignOnly));
   };
 
   S.wads = (opts = {}) => wadsTab(app.menu, { mode: 'single', onPick: (e) => openPwad(e), ...opts });
@@ -456,9 +458,11 @@ export function libraryGames(app, S) {
     // (the Master Levels' own files are played from Doom II's Master Levels episode)
     // (not the catalog's helpers: the Xbox levels' WADs are played in their Xbox slots, src/wad/xbox.js)
     // (nor No Rest for the Living: Doom II's own episode, library.js iwadGame)
-    pwads: () => library.list({ kind: 'pwad' }).filter((e) => e.maps.length && !(isMlEntry(e) && mlAvailable()) && !isHelper(e) && !isNerve(e)).map((e) => ({
+    // play: what picking an episode does (the Randomizer's own: campaigns only, made-for-deathmatch WADs left out)
+    pwads: (play = null) => library.list({ kind: 'pwad' }).filter((e) => e.maps.length && !(isMlEntry(e) && mlAvailable()) && !isHelper(e) && !isNerve(e)
+        && !(play && e.deathmatch)).map((e) => ({
       type: 'action', label: e.author ? `${e.title.slice(0, 22)}  by ${e.author.split(',')[0].slice(0, 16)}` : e.title.slice(0, 30),
-      run: () => openPwad(e),
+      run: () => (play ? openPwad(e, play, true) : openPwad(e)),
     })),
     tab: () => ({ type: 'action', label: 'Add-ons / WADs', run: () => app.menu.push(S.wads()) }),
   };

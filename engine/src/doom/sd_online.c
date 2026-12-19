@@ -1714,13 +1714,19 @@ static void ClientRecv(int peer, const byte *data, int len)
             m->mask = data[5];
             m->hashed = data[6] & 1;
             pos = 7;
+            // (every field checked against the packet's length before it is read: a short or
+            // crafted packet is dropped, never read past its end)
             if (m->hashed)
             {
+                if (pos + 4 > len)
+                    return;
                 m->hash = Get32(data + pos);
                 pos += 4;
             }
+            if (pos + 1 > len)
+                return;
             m->nev = data[pos++];
-            if (m->nev > MAXEV)
+            if (m->nev > MAXEV || pos + 3 * m->nev > len)
                 return;
             for (i = 0; i < m->nev; i++, pos += 3)
                 memcpy(m->ev[i], data + pos, 3);

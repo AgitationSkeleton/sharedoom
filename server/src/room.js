@@ -32,7 +32,7 @@
 //   team {local, team}                a member's (local player's) team for team games, in the lobby
 //   wadreq {sha1}                     ask the host for an upload-source WAD of the game (or a curated
 //                                     one marked free to share, e.g. SIGIL, if its source failed)
-//   settings {name, game, botQuota}  access {access, password}  kick {member}  start {}  ended {}
+//   settings {name, game, botQuota, readyUp}  access {access, password}  kick {member}  start {}  ended {}
 //   wadfail {sha1, member}            (the host)
 // From the room:
 //   welcome {you, peer, room}  room {room}  notice {text}  pong {t}
@@ -193,7 +193,7 @@ export async function handleRooms(request, env, url) {
     for (let i = 0; i < 6; i++) {
       const code = newCode();
       const stub = env.ROOM.get(env.ROOM.idFromName(code));
-      const r = await stub.init(code, { access: body.access, password: body.password, name: body.name, game: body.game, botQuota: body.botQuota });
+      const r = await stub.init(code, { access: body.access, password: body.password, name: body.name, game: body.game, botQuota: body.botQuota, readyUp: body.readyUp });
       if (r.ok) return json(env, request, { code });
     }
     return json(env, request, { error: 'busy' }, 503);
@@ -236,6 +236,8 @@ export class Room extends DurableObject {
       inGame: false,
       game: cleanGame(opts.game),
       botQuota: int(opts.botQuota, 0, MAX_BOTS) || 0,
+      // the start: everyone else says they are ready first (true), or whenever the host likes
+      readyUp: opts.readyUp !== false,
       slots: [0, 1, 2, 3].map(() => ({ kind: 'empty', member: null, local: 0, name: '' })),
       banned: [],
       nextPeer: 1,
@@ -443,7 +445,7 @@ export class Room extends DurableObject {
     const r = this.room;
     return {
       code: r.code, name: r.name, access: r.access, host: r.host, inGame: r.inGame, phase: r.inGame ? 'playing' : 'lobby',
-      game: r.game, botQuota: r.botQuota, slots: r.slots, maxPlayers: MAX_PLAYERS, customWads: customWads(r.game),
+      game: r.game, botQuota: r.botQuota, readyUp: r.readyUp !== false, slots: r.slots, maxPlayers: MAX_PLAYERS, customWads: customWads(r.game),
       members: this.players().map((m) => ({
         id: m.id, name: m.name, peer: m.peer, players: m.players, ready: m.ready, connected: m.connected, rtt: m.rtt || 0,
         host: m.id === r.host, playing: !!m.playing, missing: this.missing(m),
@@ -544,7 +546,9 @@ export class Room extends DurableObject {
         }
         const name = m.name !== undefined ? cleanName(m.name, 32) || r.name : r.name;
         const quota = m.botQuota !== undefined ? int(m.botQuota, 0, MAX_BOTS) : r.botQuota;
-        if (!changedGame && name === r.name && quota === r.botQuota) return;
+        const readyUp = typeof m.readyUp === 'boolean' ? m.readyUp : r.readyUp !== false;
+        if (!changedGame && name === r.name && quota === r.botQuota && readyUp === (r.readyUp !== false)) return;
+        r.readyUp = readyUp;
         r.name = name;
         r.botQuota = quota === undefined ? r.botQuota : quota;
         // a new game: everyone says again that they are ready for it
@@ -967,7 +971,7 @@ export class Room extends DurableObject {
     const r = this.room;
     if (r.inGame || !r.game) return this.send(hostMem.ws, { type: 'error', reason: 'no game' });
     const players = this.players().filter((m) => m.connected);
-    if (players.some((m) => m.id !== r.host && !m.ready)) return this.send(hostMem.ws, { type: 'error', reason: 'not ready' });
+    if (r.readyUp !== false && players.some((m) => m.id !== r.host && !m.ready)) return this.send(hostMem.ws, { type: 'error', reason: 'not ready' });
     if (players.some((m) => this.missing(m).iwad)) return this.send(hostMem.ws, { type: 'error', reason: 'iwad mismatch' });
     if (players.some((m) => this.missing(m).wads.length)) return this.send(hostMem.ws, { type: 'error', reason: 'wads' });
     // (members whose connection is down this moment are left out of the start)

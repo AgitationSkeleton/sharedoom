@@ -57,9 +57,12 @@ const ZDOOM_ONLY = ['DECORATE', 'ZSCRIPT', 'ZMAPINFO', 'GLDEFS', 'KEYCONF', 'LOA
 const latin1 = new TextDecoder('latin1');
 
 /** Levels in a WAD (names in order) and what their lumps say about the format. */
+// Monsters by editor number (Doom and Doom II): a level for deathmatch has few or none
+const MONSTERS = new Set([3004, 9, 65, 3001, 3002, 58, 3005, 3006, 3003, 69, 68, 67, 64, 66, 71, 16, 7, 84, 72]);
+
 function levels(w) {
   const maps = [];
-  const out = { maps, hexen: false, udmf: false, znodes: false, compressedNodes: false, maxVerts: 0, maxLines: 0 };
+  const out = { maps, hexen: false, udmf: false, znodes: false, compressedNodes: false, maxVerts: 0, maxLines: 0, things: [] };
   w.lumps.forEach((l, i) => {
     if (l.name === 'TEXTMAP' || l.name === 'ENDMAP') out.udmf = true;
     if (!MAP.test(l.name)) return;
@@ -74,6 +77,17 @@ function levels(w) {
         if (sig === 'ZNOD' || sig === 'ZGLN' || sig === 'ZGL2' || sig === 'ZGL3') out.compressedNodes = true;
       } else if (s.name === 'VERTEXES') out.maxVerts = Math.max(out.maxVerts, s.size / 4);
       else if (s.name === 'LINEDEFS') out.maxLines = Math.max(out.maxLines, s.size / 14);
+      else if (s.name === 'THINGS' && s.size % 10 === 0) {
+        // (deathmatch starts and monsters, ExMy/MAPxx Doom format: 10 bytes a thing, its type at 6)
+        const dv = new DataView(w.bytes.buffer, w.bytes.byteOffset + s.pos, s.size);
+        let dm = 0, monsters = 0;
+        for (let o = 0; o + 10 <= s.size; o += 10) {
+          const t = dv.getInt16(o + 6, true);
+          if (t === 11) dm++;
+          else if (MONSTERS.has(t)) monsters++;
+        }
+        out.things.push({ dm, monsters });
+      }
       else if (MAP.test(s.name)) break;
     }
   });
@@ -179,8 +193,12 @@ export async function identify(bytes, fileName = '') {
     const i = warnings.findIndex((t) => /MAPINFO is not read/.test(t));
     if (i >= 0) warnings.splice(i, 1);
   }
+  // Made for deathmatch (its own judgement, for a WAD from no idgames deathmatch folder): every
+  // level has deathmatch starts and the levels have hardly any monsters
+  const dmLike = lv.things.length > 0 && lv.things.every((t) => t.dm >= 2)
+    && lv.things.reduce((a, t) => a + t.monsters, 0) <= 2 * lv.things.length;
   return { kind: 'pwad', game, sha1: hash, bytes, name: cleanFileName(fileName, 'PWAD.WAD'), maps: lv.maps,
-    format: game ? IWAD_KINDS[game].format : null, warnings, deathmatch: false, known };
+    format: game ? IWAD_KINDS[game].format : null, warnings, deathmatch: dmLike, known };
 }
 
 async function identifyDeh(bytes, fileName) {

@@ -294,6 +294,14 @@ try {
   // ---- the game ---------------------------------------------------------------------------------
   ann.send({ type: 'start' });
   ok(await ann.until(() => ann.got.some((m) => m.type === 'error' && m.reason === 'not ready')), 'the host cannot start before everyone is ready');
+  ok(ann.room.readyUp === true, 'a new room: Start: Everyone ready');
+  bob.send({ type: 'settings', readyUp: false });
+  await sleep(200);
+  ok(ann.room.readyUp === true, "only the host changes Start");
+  ann.send({ type: 'settings', readyUp: false });
+  ok(await bob.until(() => bob.room.readyUp === false), "the host makes Start the host's call: everyone sees it");
+  ann.send({ type: 'settings', readyUp: true });
+  ok(await bob.until(() => bob.room.readyUp === true), 'and back to Everyone ready');
   bob.send({ type: 'start' });
   bob.send({ type: 'ready', ready: true });
   ok(await ann.until(() => ann.room.members.find((m) => m.id === bob.you).ready), 'a player says they are ready');

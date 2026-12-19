@@ -158,7 +158,7 @@ async function store(info, extra) {
     source: extra.source || 'upload', catalogId: extra.catalogId || old?.catalogId || null,
     commercial: info.kind === 'iwad' && !!IWAD_KINDS[info.game]?.commercial,
     maps: info.maps, format: info.format, warnings: info.warnings || [], release: info.release || null,
-    deathmatch: !!(extra.deathmatch ?? old?.deathmatch), texts: extra.texts || old?.texts || [],
+    deathmatch: !!(extra.deathmatch ?? old?.deathmatch ?? info.deathmatch), texts: extra.texts || old?.texts || [],
     idgames: extra.idgames || old?.idgames || null, deh: !!info.deh, added: old?.added || Date.now(),
     temporary: false, tab: null, subscribed: !!(extra.subscribed || old?.subscribed),
     alt: (known && info.known) || old?.alt || null,
@@ -782,9 +782,27 @@ export function pwadEpisode(entry, iwad) {
  * named as Doom's; else the one pwadEpisode.
  */
 export function pwadEpisodes(entry, iwad) {
-  const ep = pwadEpisode(entry, iwad);
-  if (iwad.format !== 'ExMy' || ep.deathmatch) return [ep];
   const m = metas.get(entry.sha1) || entry;
+  const camp = campaignEpisodes(m, iwad);
+  // every add-on can be played both ways: its levels as a campaign, or as a deathmatch skirmish
+  // (secret levels out, as the games' own Deathmatch); one made for deathmatch (idgames' deathmatch
+  // folder, or by its levels: identify.js) lists Deathmatch first
+  const exmy = iwad.format === 'ExMy';
+  const mapset = (m.maps || []).filter((n) => (exmy ? /^E\dM\d$/.test(n) : /^MAP\d\d$/.test(n)))
+    .map((n) => (exmy ? Number(n[1]) * 10 + Number(n[3]) : Number(n.slice(3)))).sort((a, b) => a - b)
+    .filter((n) => (exmy ? n % 10 !== 9 : n !== 31 && n !== 32));
+  if (!mapset.length) return camp;
+  const dm = { title: 'Deathmatch', author: '', files: [engineFile(m.sha1)], deathmatch: true, mapset,
+    map: exmy ? mapset[0] % 10 : mapset[0], ...(exmy ? { episode: Math.floor(mapset[0] / 10) } : {}) };
+  return m.deathmatch ? [dm, ...camp] : [...camp, dm];
+}
+
+/** An add-on's levels as one campaign, or one per episode (ExMy levels from several episodes). */
+function campaignEpisodes(m, iwad) {
+  const ep = { ...pwadEpisode(m, iwad) };
+  delete ep.deathmatch;
+  delete ep.mapset;
+  if (iwad.format !== 'ExMy') return [ep];
   const firsts = new Map();
   for (const n of m.maps || []) {
     if (!/^E\dM\d$/.test(n)) continue;

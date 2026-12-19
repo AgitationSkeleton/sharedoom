@@ -141,6 +141,8 @@ Settings can be saved to a file or the clipboard and loaded back: Options > Impo
   itself with `--ozone-platform=x11`); `SHAREDOOM_WAYLAND=1` keeps native Wayland. If the mouse still
   escapes the window, run it in gamescope: `gamescope -f --force-grab-cursor -- ./ShareDoom-*.AppImage`.
 - **Android:** the APK from the releases page. The app tells you when a new version is out.
+- **Windows XP, Vista, 7 and 8:** the Windows XP edition from the releases page, which runs
+  ShareDoom in [Supermium](https://github.com/win32ss/supermium) (a separate download; its README explains).
 
 <p>
   <img src="docs/media/play-phone.png" width="49%" alt="Touch controls on a phone">

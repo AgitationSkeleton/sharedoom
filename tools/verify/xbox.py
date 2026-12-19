@@ -10,7 +10,7 @@ Xbox secret exit switch (special 51) and E1M10 plays; with the player's own doom
 Steam's Doom 2\\base; skipped without it), Doom II lists MAP33 Betray, MAP02's line 283 is the
 secret exit and MAP33 plays.
 """
-import functools, http.server, os, sys, threading, time
+import functools, http.server, os, re, sys, threading, time
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -138,6 +138,35 @@ def main():
         missing = [l for l in log[n:] if 'not found' in l]
         check('shareware Sewers: every texture and flat there (Freedoom: Phase 1 fills in episode 3\'s)', not missing, missing[:3])
         check('shareware Sewers: its Cacodemons and Lost Souls are there', (r.get('things') or {}).get('3005', 0) > 0 and (r.get('things') or {}).get('3006', 0) > 0, r.get('things'))
+        # and drawn: one of each in front of the player, the game running on (no crash, no missing frame)
+        n = len(log)
+        seen = page.evaluate('''async () => { const e = __shell.engine, m = e.mod, out = [];
+          for (const t of [14, 18]) {          // MT_HEAD, MT_SKULL
+            out.push(m._sharedoom_test_spawn(t, 128));
+            await new Promise((r) => setTimeout(r, 4000));
+            out.push(!!(e.running && e.gameStatus()[0] === 0));
+          }
+          return out; }''')
+        bad = [l for l in log[n:] if re.search(r'error|abort|R_ProjectSprite|R_DrawSprite|missing|exception', l, re.I)]
+        check('shareware Sewers: a Cacodemon and a Lost Soul in view, the game runs on', seen[1] and seen[3] and not bad and not errors, (seen, bad[:3], errors[:1]))
+
+        # the Randomizer on the shareware: the Freedoom Cacodemon and Lost Soul in its pool on E1M10
+        # only (elsewhere a seed rolls the same with or without Sewers downloaded)
+        RANDO = '''async ([map]) => { const c = await import('/src/shell/catalog.js'); const w = c.IWADS.find((x) => x.id === 'doom1');
+          const old = __shell.engine; __shell.menu.reset(__shell.menu.stack[0]);
+          await __shell.startGame(w, { ...w.episodes[0], map }, 2, { rando: { seed: 4321, standins: false } });
+          const t0 = Date.now();
+          while (Date.now() - t0 < 30000 && !(__shell.engine && __shell.engine !== old && __shell.engine.running && __shell.engine.gameStatus()[0] === 0 && __shell.engine.gameStatus()[5] > 5)) await new Promise((r) => setTimeout(r, 300));
+          await new Promise((r) => setTimeout(r, 500));
+          const pool = __shell.engine.randoPool();
+          const dump = __shell.engine.randoDump();
+          return { head: pool.includes(14), skull: pool.includes(18), rolled: dump.filter((d) => d.type === 14 || d.type === 18).length }; }'''
+        r10 = page.evaluate(RANDO, [10])
+        n = len(log)
+        alive = page.evaluate('''async () => { await new Promise((r) => setTimeout(r, 6000)); return !!(__shell.engine.running && __shell.engine.gameStatus()[0] === 0); }''')
+        r3 = page.evaluate(RANDO, [3])
+        check('Randomizer, shareware E1M10: the Cacodemon and Lost Soul in the pool, the level plays on', r10['head'] and r10['skull'] and alive and not errors, (r10, alive))
+        check('Randomizer, shareware E1M3: not in the pool there', not r3['head'] and not r3['skull'] and r3['rolled'] == 0, r3)
         pic = page.evaluate('''async () => { const X = await import('/src/wad/xbox.js'); const W = await import('/src/wad/wad.js'); const S = await import('/src/storage/wads.js');
           const w = await S.wad('doom1.wad'); const st = new W.WadStack([w]); const pic = X.namePicture(st, 'Sewers'); const pal = w.lump('PLAYPAL');
           const p = new DataView(pic.buffer); const cols = p.getInt16(0, true); let grey = 0, other = 0;

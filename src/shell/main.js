@@ -39,6 +39,7 @@ import { buildXboxWad, xboxLevelFor, XBOX_FILE } from '../wad/xbox.js';
 import { isAndroidApp } from '../offline/native.js';
 import { IWAD_KINDS } from '../wads/identify.js';
 import { holdOrientation } from '../input/orientation.js';
+import { lightVideo, LIGHT_WIDTH, gpuInfo } from '../engine/gpu.js';
 
 const host = document.getElementById('game');
 const menuEl = document.getElementById('menu');
@@ -221,7 +222,12 @@ app.picture = (iwadId, lump) => {
 // ---- engine lifecycle ---------------------------------------------------
 
 function viewSize() {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  // (light video, src/engine/gpu.js: a software renderer draws at most LIGHT_WIDTH pixels across;
+  // the engine keeps its canvas at the size asked, i_video.c, and the browser scales it to the view)
+  // (the running engine's own mode: Quality applies from the next game, the engine's pixel ratio
+  // being set when it starts)
+  const light = app.engine?.running && app.engineLight !== undefined ? app.engineLight : lightVideo(settings.videoQuality);
+  const dpr = light ? Math.min(1, LIGHT_WIDTH / Math.max(1, host.clientWidth)) : Math.min(window.devicePixelRatio || 1, 2);
   return { width: Math.round(host.clientWidth * dpr), height: Math.round(host.clientHeight * dpr) };
 }
 
@@ -279,7 +285,10 @@ async function run({ iwad, files = [], fileEntries = [], args = [], extraFiles =
   }
   extraFiles = [...extraFiles, ...(await musicFiles())];      // the DMXOPL3 bank (Options > Sound > Music synth)
   if (ticket !== app.starting) return null;          // a newer start won
+  const light = lightVideo(settings.videoQuality);
+  app.engineLight = light;
   const size = viewSize();
+  if (light) args = [...args, '-sdlowdpi'];
   const eng = await Engine.start({
     host,
     iwad: { name: iwad.file || iwad.id + '.wad', bytes: iwadBytes },

@@ -141,6 +141,7 @@ export const DEFAULTS = Object.freeze({
   aspect: 'fill',            // fill = match the window; 4:3 = original
   hires: true,
   uncapped: true,
+  videoQuality: 'auto',      // auto = light on a software renderer (src/engine/gpu.js), high, low
   crtPreset: 'off',          // CRT filter (src/engine/crt.js): off, scan, crt, glow; then its details
   crtScan: 'med', crtCurve: 'light', crtMask: 'aperture', crtGlow: 'low',
   doom1Overlay: true,       // Doom 1 look (sprites, sounds, UI, text) over Freedoom
@@ -298,6 +299,7 @@ export function validate(raw) {
     aspect: oneOf(r.aspect, ASPECTS, d.aspect),
     hires: bool(r.hires, d.hires),
     uncapped: bool(r.uncapped, d.uncapped),
+    videoQuality: oneOf(r.videoQuality, ['auto', 'high', 'low'], d.videoQuality),
     crtPreset: oneOf(r.crtPreset, [...CRT_PRESETS.map(([id]) => id), 'custom'], d.crtPreset),
     crtScan: oneOf(r.crtScan, CRT_LEVELS.map(([id]) => id), d.crtScan),
     crtCurve: oneOf(r.crtCurve, CRT_CURVES.map(([id]) => id), d.crtCurve),

@@ -12,6 +12,10 @@ from those folders on a second local port, never copied. Checks, through the men
     deathmatch on its own first map (No Rest for the Living as Crispy's pack_nerve)
   - The Ultimate Doom > Deathmatch asks for an episode; episode 3 starts on E3M1
   - Freedoom: Phase 1 > Deathmatch asks too; the shareware (one episode) starts at once
+  - an add-on offers its campaign and a Deathmatch (a deathmatch-made one: Deathmatch first);
+    identify.js tells a deathmatch WAD by its levels (deathmatch starts, hardly any monsters)
+  - the Randomizer offers Doom II's add-on episodes (No Rest for the Living, the Master Levels'
+    orders) and the add-ons (campaigns only), each to its skill screen
 """
 import functools, http.server, os, sys, threading, time
 from playwright.sync_api import sync_playwright
@@ -170,6 +174,60 @@ def main():
         check('Freedoom: Phase 1 > Deathmatch asks which episode', r.get('title') == 'Which Episode?' and len(r.get('labels') or []) == 4, r)
         r = page.evaluate(OPEN_DM, 'Doom Shareware')
         check('the shareware (one episode) starts its deathmatch at once', r.get('started'), r)
+        # identify.js: a deathmatch WAD by its levels
+        dmw = page.evaluate('''async () => {
+          const { identify } = await import('/src/wads/identify.js'); const { writeWad } = await import('/src/wad/overlay.js');
+          const things = (list) => { const b = new Uint8Array(list.length * 10); const dv = new DataView(b.buffer);
+            list.forEach((t, i) => dv.setInt16(i * 10 + 6, t, true)); return b; };
+          const wad = (list) => writeWad('PWAD', [['MAP01', new Uint8Array(0)], ['THINGS', things(list)], ['VERTEXES', new Uint8Array(8)], ['LINEDEFS', new Uint8Array(14)]]);
+          const dm = await identify(wad([1, 2, 11, 11, 11, 11, 2001, 2002]), 'dm.wad');
+          const sp = await identify(wad([1, 11, 11, 3004, 3004, 3001, 3001, 3002, 9, 9]), 'sp.wad');
+          return [dm.deathmatch, sp.deathmatch]; }''')
+        check('identify: a deathmatch WAD by its levels (deathmatch starts, no monsters); a campaign is not one', dmw == [True, False], dmw)
+
+        # an add-on (Freedoom 2's MAP01-03, cut out as a PWAD): its campaign, then Deathmatch
+        page.evaluate('''async () => {
+          const { Wad } = await import('/src/wad/wad.js'); const { writeWad } = await import('/src/wad/overlay.js');
+          const { library } = await import('/src/wads/library.js');
+          const w = new Wad(await (await fetch('/wads/freedoom2.wad')).arrayBuffer());
+          const out = [];
+          for (const m of ['MAP01', 'MAP02', 'MAP03']) { const i = w.lumps.findIndex((l) => l.name === m);
+            for (let j = i; j < i + 11; j++) out.push([w.lumps[j].name, w.bytes.subarray(w.lumps[j].pos, w.lumps[j].pos + w.lumps[j].size).slice()]); }
+          await library.addFile(new File([writeWad('PWAD', out)], 'testcamp.wad'), { title: 'Test Campaign' });
+        }''')
+        r = page.evaluate('''async () => {
+          const m = __shell.menu; m.reset(m.stack[0]);
+          const S = (await import('/src/shell/screens.js')).screens(__shell);
+          m.push(S.newGame()); const it = (s) => typeof s.items === 'function' ? s.items() : s.items;
+          it(m.screen).find((i) => i.label === 'Add-ons').run(); await new Promise((r) => setTimeout(r, 200));
+          const a = it(m.screen).find((i) => String(i.label).startsWith('Test Campaign'));
+          if (!a) return { error: 'not in Add-ons', labels: it(m.screen).map((i) => i.label) };
+          a.run(); await new Promise((r) => setTimeout(r, 300));
+          let labels = it(m.screen).map((i) => i.label).filter(Boolean);
+          if (m.screen.title !== 'Which Episode?') { const fd = it(m.screen).find((i) => i.label === 'Freedoom: Phase 2'); if (fd) { fd.run(); await new Promise((r) => setTimeout(r, 300)); labels = it(m.screen).map((i) => i.label).filter(Boolean); } }
+          return { title: m.screen.title, labels };
+        }''')
+        check('an add-on offers its campaign, then Deathmatch', r.get('title') == 'Which Episode?' and (r.get('labels') or [None])[-1] == 'Deathmatch' and len(r['labels']) == 2, r)
+        r = page.evaluate(PICK, 'Deathmatch')
+        check("its Deathmatch: a skirmish on the add-on's MAP01", r.get('map') == 1 and r.get('deathmatch'), r)
+
+        # the Randomizer: Doom II's add-on episodes, the add-ons (campaigns)
+        r = page.evaluate('''async () => {
+          const m = __shell.menu; m.reset(m.stack[0]);
+          const S = (await import('/src/shell/screens.js')).screens(__shell);
+          const it = (s) => typeof s.items === 'function' ? s.items() : s.items;
+          m.push(S.rando()); it(m.screen).find((i) => i.label === 'Doom II').run(); await new Promise((r) => setTimeout(r, 300));
+          const d2 = it(m.screen).map((i) => i.label).filter(Boolean);
+          m.reset(m.stack[0]); m.push(S.rando()); it(m.screen).find((i) => i.label === 'Add-ons').run(); await new Promise((r) => setTimeout(r, 200));
+          const adds = it(m.screen).map((i) => i.label).filter(Boolean);
+          const a = it(m.screen).find((i) => String(i.label).startsWith('Test Campaign')); if (a) { a.run(); await new Promise((r) => setTimeout(r, 300)); }
+          let t = m.screen.title;
+          if (t !== 'Choose Skill Level') { const fd = it(m.screen).find((i) => i.label === 'Freedoom: Phase 2'); if (fd) { fd.run(); await new Promise((r) => setTimeout(r, 300)); t = m.screen.title; } }
+          return { d2, adds, then: t };
+        }''')
+        want = ['Hell on Earth', 'No Rest for the Living'] + ([f'Master Levels: {o}' for o in ('2024 Re-release', 'PlayStation 3', 'Alphabetical')] if ml else [])
+        check("Randomizer > Doom II: its add-on episodes too (no Deathmatch, no LIMEWAR)", [x for x in r['d2'] if x != 'Back'][:len(want)] == want and 'Deathmatch' not in r['d2'] and not any('LIMEWAR' in x for x in r['d2']), r['d2'])
+        check('Randomizer > Add-ons: the add-on, its campaign to the skill screen', any(x.startswith('Test Campaign') for x in r['adds']) and r['then'] == 'Choose Skill Level', r)
         check('no page errors', not errors, '; '.join(errors[:3]))
         b.close()
     web.shutdown()

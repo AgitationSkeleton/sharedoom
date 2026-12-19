@@ -45,8 +45,12 @@ function loadDraft() {
     password: '',
     game: makeGame(d.game && typeof d.game === 'object' ? d.game : {}),
     botQuota: Number.isInteger(d.botQuota) && d.botQuota >= 0 && d.botQuota <= 3 ? d.botQuota : 0,
+    readyUp: d.readyUp !== false,     // the start: everyone ready first, or whenever the host likes
   };
 }
+
+// A room's start: everyone else says they are ready first, or the host starts whenever they like
+const START_RULES = [[true, 'Everyone ready'], [false, "Host's call"]];
 
 function saveDraft(d) {
   const { password, ...keep } = d;
@@ -166,6 +170,7 @@ export function onlineScreens(app, S) {
         { type: 'text', label: 'Room name', max: 24, get: () => d.name, set: (v) => { d.name = v.trim() || d.name; } },
         { type: 'dropdown', label: 'Privacy', options: ACCESS, get: () => d.access, set: (v) => { d.access = v; } },
         ...(d.access === 'password' ? [{ type: 'text', label: 'Password', max: 16, get: () => d.password, set: (v) => { d.password = v; } }] : []),
+        { type: 'dropdown', label: 'Start', options: START_RULES, get: () => d.readyUp !== false, set: (v) => { d.readyUp = v; } },
         { type: 'gap' },
         { type: 'action', label: 'Create room', run: () => ui.host(d) },
         P(ui.status || 'You choose the game in the lobby.', ui.status ? 'red' : 'gray'),
@@ -302,6 +307,7 @@ export function onlineScreens(app, S) {
     libraryIwads: () => { try { return library.list({ kind: 'iwad' }); } catch (e) { return []; } },
     setGame: (g) => { ui.draft.game = g; pushGame(); },
     setBots: (n) => { ui.draft.botQuota = n; pushGame(); },
+    setReadyUp: (v) => { ui.draft.readyUp = v; net.send({ type: 'settings', readyUp: v }); saveDraft(ui.draft); },
     setAccess: (a, pw) => {
       ui.access = a;
       if (pw !== undefined) ui.password = pw;
@@ -379,7 +385,7 @@ export function onlineScreens(app, S) {
     const nv = (room.game.wads || []).find((w) => w.nerve);
     if (nv && room.members.some((m) => m.missing?.wads?.includes(nv.sha1))) return 'Everyone needs the same No Rest for the Living (nerve.wad).';
     if (room.members.some((m) => m.missing?.wads?.length)) return 'Waiting for WAD downloads.';
-    if (!others.every((m) => m.ready && m.connected !== false)) return 'Waiting for everyone to be ready.';
+    if (room.readyUp !== false && !others.every((m) => m.ready && m.connected !== false)) return 'Waiting for everyone to be ready.';
     return '';
   }
 
@@ -397,12 +403,12 @@ export function onlineScreens(app, S) {
 
   ui.host = async (d) => {
     if (d.access === 'password' && !d.password) return setStatus('Set a password, or choose another privacy.');
-    ui.draft = { ...ui.draft, name: d.name, access: d.access };
+    ui.draft = { ...ui.draft, name: d.name, access: d.access, readyUp: d.readyUp !== false };
     saveDraft(ui.draft);
     setStatus('Making the room...');
     try {
       const game = await finishGame(ui.draft.game);
-      const code = await net.create({ name: d.name, access: d.access, password: d.password || undefined, game, botQuota: ui.draft.botQuota });
+      const code = await net.create({ name: d.name, access: d.access, password: d.password || undefined, game, botQuota: ui.draft.botQuota, readyUp: d.readyUp !== false });
       ui.password = d.password;
       ui.access = d.access;
       await net.join(code, await who(d.password, game));

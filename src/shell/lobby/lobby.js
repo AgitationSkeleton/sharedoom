@@ -299,6 +299,8 @@ export function lobbyScreen(L) {
       dd('Bots', [0, 1, 2, 3].map((n) => [n, n ? String(n) : 'None']), () => (host ? L.bots() : room.botQuota ?? 0), (v) => L.setBots(v)),
       dd('Bot skill', BOT_SKILLS, () => g.rules?.botskill ?? 1, (v) => L.setGame({ ...L.draft(), rules: { ...L.draft().rules, botskill: v } })),
       dd('Monsters', [[true, 'On'], [false, 'Off']], () => g.monsters !== false, (v) => L.setGame({ ...L.draft(), monsters: v })),
+      // (the start: everyone ready first, or the host's call)
+      dd('Start', [[true, 'Everyone ready'], [false, "Host's call"]], () => room?.readyUp !== false, (v) => L.setReadyUp(v)),
     ];
     // (rules the room has not sent show their defaults, never "?")
     const rules = () => ({ ...RULE_DEFAULTS, ...(shown().rules || {}), mode: RULE_MODE[shown().mode] || 'coop' });
@@ -325,12 +327,14 @@ export function lobbyScreen(L) {
       const why = L.startProblem();
       items.push({ type: 'action', label: 'Start', disabled: !!why, run: () => L.start() });
     }
-    if (!net.isHost) items.push({ type: 'toggle', label: 'Ready', get: () => !!net.me?.ready, set: (v) => L.ready(v) });
+    // (no Ready where the host starts whenever they like)
+    if (!net.isHost && room?.readyUp !== false) items.push({ type: 'toggle', label: 'Ready', get: () => !!net.me?.ready, set: (v) => L.ready(v) });
     items.push({ type: 'action', label: 'Options', id: 'lobby-options', run: () => L.options() });
     items.push({ type: 'action', label: 'Leave', run: () => L.leave(true) });
     const lines = [];
     if (net.isHost && !inGame && L.startProblem()) lines.push({ text: L.startProblem(), color: 'gray', cls: 'why' });
     if (inGame && !ui.playing) lines.push({ text: 'A game is under way: you can drop in.', color: 'gray' });
+    if (!inGame && !net.isHost && room?.readyUp === false) lines.push({ text: 'The host starts the game.', color: 'gray' });
     if (ui.progress) lines.push({ text: ui.progress, color: 'gold' });
     if (ui.status) lines.push({ text: ui.status, color: 'red' });
     for (const l of lines) items.push({ type: 'para', text: l.text, color: l.color, center: true });
