@@ -10,6 +10,7 @@ import { Wad, WadStack, toCanvas } from '../../wad/wad.js';
 import { wad } from '../../storage/wads.js';
 import { iwadInfo } from '../catalog.js';
 import { library } from '../../wads/library.js';
+import { ML_SHA1, mlOrderOf } from '../../wads/mldata.js';
 
 // Doom's player colours: green is the sprite's own range (0x70), the others
 // come from its translation tables (r_draw.c R_InitTranslationTables).
@@ -36,12 +37,17 @@ export const assets = {
   game(game) {
     if (!game) return null;
     const refs = game.wads || [];
-    const key = 'G|' + game.iwad + '|' + (game.iwadSha1 || '') + '|' + refs.map((r) => r.sha1 || r.bundled || r.name).join(',');
+    const key = 'G|' + game.iwad + '|' + (game.iwadSha1 || '') + '|' + refs.map((r) => r.sha1 || r.bundled || r.name).join(',') + '|' + game.episode;
     return this.load(key, async () => {
       const wads = [await iwadWad(game)];
       for (const r of refs) {
         try {
           if (r.bundled) wads.push(await wad(r.bundled));
+          // (the Master Levels in the order the room plays, from this player's own copy)
+          else if (r.sha1 === ML_SHA1 && mlOrderOf(game.episode)) {
+            const ml = await import('../../wads/masterlevels.js');
+            if (ml.mlAvailable()) wads.push(new Wad(await ml.buildMl(mlOrderOf(game.episode)), 'ml.wad'));
+          }
           else if (r.sha1 && library.has(r.sha1)) wads.push(new Wad(await library.get(r.sha1), r.name));
         } catch (e) { /* not here yet: drawn without it */ }
       }
@@ -95,12 +101,28 @@ export const assets = {
     return (per[slot] = c);
   },
 
-  /** A picture lump (TITLEPIC, PLAYA1...) of a bundled IWAD as a canvas (null until loaded). */
+  /**
+   * Where a game's own art (its face, its marine) comes from, as picture() takes it: a bundled
+   * IWAD's id; for a commercial game the player's own copy of its IWAD, or, without one, Doom
+   * Shareware's (Doomguy), never Freedoom's. (No id art is in the repository: doom1.wad is the
+   * bundled shareware IWAD, and the player's copy is read at runtime.)
+   */
+  art(iwadId) {
+    if (!iwadInfo(iwadId)?.commercial) return iwadId;
+    const own = library.list({ kind: 'iwad', game: iwadId }).find((e) => e.commercial);
+    return own ? { iwad: iwadId, iwadSha1: own.sha1 } : 'doom1';
+  },
+
+  /**
+   * A picture lump (TITLEPIC, PLAYA1...) as a canvas (null until loaded): of a bundled IWAD (its
+   * id), or of a game ({iwad, iwadSha1}, as art() gives it).
+   */
   pics: new Map(),
-  picture(iwadId, lump) {
-    const st = this.iwad({ iwad: iwadId });
+  picture(src, lump) {
+    const game = typeof src === 'string' ? { iwad: src } : src;
+    const st = this.iwad(game);
     if (!st) return null;
-    const key = iwadId + '/' + lump;
+    const key = game.iwad + '|' + (game.iwadSha1 || '') + '/' + lump;
     if (!this.pics.has(key)) {
       const img = st.patch(lump);
       this.pics.set(key, img ? toCanvas(img) : null);

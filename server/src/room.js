@@ -30,7 +30,8 @@
 //   ping {t}  rtt {rtt}  chat {text}  ready {ready}  leave {}  have {iwads, wads}  players {players}
 //   joingame {}  leavegame {}         a member in the room during a game: in, or out of it
 //   team {local, team}                a member's (local player's) team for team games, in the lobby
-//   wadreq {sha1}                     ask the host for an upload-source WAD of the game
+//   wadreq {sha1}                     ask the host for an upload-source WAD of the game (or a curated
+//                                     one marked free to share, e.g. SIGIL, if its source failed)
 //   settings {name, game, botQuota}  access {access, password}  kick {member}  start {}  ended {}
 //   wadfail {sha1, member}            (the host)
 // From the room:
@@ -41,7 +42,7 @@
 //   host {member, name, from}         the host left and this member is the host now
 //   wadreq {sha1, member, peer} (to the host)  wadfail {sha1} (to the asker)
 //   error {reason, need?}  kicked {}  bye {reason}
-// Close codes: 4001 password, 4002 full, 4003 kicked, 4004 silent, 4006 missing commercial IWAD
+// Close codes: 4001 password, 4002 full, 4003 kicked, 4004 silent, 4006 missing commercial IWAD (or retail WADs: need.ml)
 // (after error {reason: 'iwad', need: {iwad, title, sha1}}), 4007 too many wrong passwords (after
 // error {reason: 'rate'}), 4008 too many sockets waiting for their hello, or no hello in time.
 // Kicks ban the token and the address (not the host's own). docs/SECURITY-REVIEW.md: the limits.
@@ -49,6 +50,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { json, allowedOrigin, sha256Hex, cleanName, clientIp, ipKey, visible } from './http.js';
 import { discord, plain, lasted, gameText } from './discord.js';
+import catalog from '../../src/wads/catalog.json';
 
 const CODE_CHARS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/;
@@ -66,6 +68,8 @@ const SETTINGS_LOG_MS = 8000;   // settings changes are logged once they settle
 const MAX_PACKET = 16448;       // (a drop-in snapshot goes in 16 KB chunks)
 const MAX_WADFRAME = 65600;
 const MAX_WAD = 64 * 1024 * 1024;
+// curated WADs the host may also send (catalog.json 'share': SIGIL and SIGIL II, free to pass on)
+const SHAREABLE = new Set(catalog.entries.filter((e) => e.share && e.kind === 'pwad').map((e) => e.sha1));
 const PEER_ALL = 255;
 const PEER_WAD = 253;
 const MAX_PEER = 250;
@@ -123,6 +127,8 @@ function cleanWad(w) {
     sha1: sha1(w.sha1), name: fileName(w.name) || 'PWAD.WAD', size: int(w.size, 0, 2 ** 31) || 0,
     title: str(w.title, 64) || '', author: str(w.author, 64) || '',
     source: w.source === 'upload' ? 'upload' : 'catalog', catalogId: str(w.catalogId, 64) || null,
+    // retail (the Master Levels' stand-in ref): never sent, every member must have it, like a commercial IWAD
+    ...(w.retail && w.source !== 'upload' ? { retail: true } : {}),
     // a PWAD every page ships (an episode's own, e.g. LIMEWAR), and an idgames file's path
     ...(fileName(w.bundled) ? { bundled: fileName(w.bundled), episode: !!w.episode } : {}),
     ...(idgamesPath(w.idgames) ? { idgames: idgamesPath(w.idgames) }
@@ -573,9 +579,10 @@ export class Room extends DurableObject {
         break;
       }
       case 'wadreq': {
-        // only the game's upload-source WADs, and only from the host (never a commercial IWAD)
+        // only the game's upload-source WADs (and curated ones free to share), and only from the
+        // host (never a commercial IWAD)
         const want = sha1(m.sha1);
-        const ref = want && r.game && (r.game.wads || []).find((w) => w.sha1 === want && w.source === 'upload');
+        const ref = want && r.game && (r.game.wads || []).find((w) => w.sha1 === want && (w.source === 'upload' || SHAREABLE.has(w.sha1)));
         const h = this.members.get(r.host);
         if (!ref || ref.size > MAX_WAD || host || !h || !h.ws) return this.send(conn.ws, { type: 'wadfail', sha1: want });
         this.send(h.ws, { type: 'wadreq', sha1: want, member: mem.id, peer: mem.peer });
@@ -656,6 +663,11 @@ export class Room extends DurableObject {
       const g = r.game;
       if (!first && g && g.commercial && g.iwadSha1 && !have.iwads.includes(g.iwadSha1)) {
         this.send(conn.ws, { type: 'error', reason: 'iwad', need: { iwad: g.iwad, title: IWAD_TITLES[g.iwad] || g.iwad, sha1: g.iwadSha1 } });
+        return conn.ws.close(4006, 'iwad');
+      }
+      const retail = !first && g && (g.wads || []).find((w) => w.retail && !have.wads.includes(w.sha1));
+      if (retail) {
+        this.send(conn.ws, { type: 'error', reason: 'iwad', need: { iwad: g.iwad, title: retail.title || 'its WADs', sha1: null, ml: true } });
         return conn.ws.close(4006, 'iwad');
       }
       if (this.humans() + players > MAX_PLAYERS) {

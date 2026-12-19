@@ -2,7 +2,8 @@
 //
 //    1. [face] VIO     E1M1 Hangar - Doom Shareware   K100 I80 S50 HMP   0:42  PAR 0:30   3 DEC
 //
-// The face is the game's own status bar face (Doom's or Freedoom's). A narrow screen puts the
+// The face is the game's own status bar face: Freedoom's for Freedoom; for Doom, Doom II, TNT,
+// Plutonia and Chex Quest the player's own IWAD's (Doomguy from Doom Shareware without one). A narrow screen puts the
 // map on a second line. Ranks are places in the whole table (a search keeps them).
 //
 // Tables: Levels, Ultra Nightmare, Deathmatch (wins, losses, K:D). Weekly or All Time, one game
@@ -12,7 +13,7 @@ import { clone } from './theme.js';
 import { iwadInfo, iwadShort, mapsOf, IWADS, COMMERCIAL_IWADS } from './catalog.js';
 import { serverRoot } from '../online/net.js';
 import { assets } from './lobby/assets.js';
-import { stockIwad } from './lobby/findgame.js';
+import { artIwad } from './lobby/findgame.js';
 
 const TABLES = [['level', 'Levels'], ['un', 'Ultra Nightmare'], ['dm', 'Deathmatch']];
 const PERIODS = [['week', 'Weekly'], ['all', 'All Time']];
@@ -103,7 +104,7 @@ export function scoresScreen(app) {
     el.className = 'scorerow' + (st.table === 'dm' ? ' dm' : '') + (sel ? ' sel' : '');
     const add = (node, cls) => { const d = document.createElement('div'); d.className = cls; if (node) d.append(node); el.append(d); return d; };
     add(txt(`${rank + 1}.`, rank === 0 ? 'gold' : rank < 3 ? 'white' : 'gray'), 'srank');
-    const face = assets.picture(stockIwad({ iwad }), 'STFST01');
+    const face = assets.picture(artIwad({ iwad }), 'STFST01');
     const f = add(null, 'sface');
     if (face) f.append(clone(face));
     add(name, 'sname');

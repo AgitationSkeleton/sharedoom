@@ -40,8 +40,10 @@
 #include "g_game.h" // [crispy] demo_gotonextlvl
 #include "d_pwad.h" // [crispy] masterlevel kex music (MLK)
 #include "sd_local.h" // [sharedoom] splitscreen sound listener
+#include "sd_online.h" // [sharedoom] shots played ahead
 #ifdef __EMSCRIPTEN__
 #include "sd_rando.h" // [sharedoom]
+#include "sd_ml.h" // [sharedoom] the Master Levels
 #endif
 
 // when to clip out sounds
@@ -515,6 +517,8 @@ void S_Start(void)
     memset(&musinfo, 0, sizeof(musinfo));
 
 #ifdef __EMSCRIPTEN__
+    if (SD_ML_MusicNum(gamemap) > 0) // [sharedoom] the Master Levels: the order's music
+        mnum = SD_ML_MusicNum(gamemap);
     mnum = SD_RandoMusic(mnum); // [sharedoom] the Randomizer rolls the music
 #endif
     S_ChangeMusic(mnum, true);
@@ -726,6 +730,13 @@ void S_StartSound(void *origin_p, int sfx_id)
 
     origin = (mobj_t *) origin_p;
     volume = snd_SfxVolume;
+
+#ifdef __EMSCRIPTEN__
+    if (SD_OnlineShotHeard(origin_p, sfx_id)) // [sharedoom] online: played ahead already (sd_online.c)
+    {
+        return;
+    }
+#endif
 
     // [crispy] make non-fatal, consider zero volume
     if (sfx_id == sfx_None || !snd_SfxVolume || (nodrawers && singletics))
@@ -1044,6 +1055,12 @@ void S_ChangeMusic(int musicnum, int looping)
             {
                 // mlk using Doom 1 tracks - do not correct.
             }
+#ifdef __EMSCRIPTEN__
+            else if (SD_ML_MusicOk(musicnum))
+            {
+                // [sharedoom] the Master Levels' Doom 1 tracks (2024 order)
+            }
+#endif
             else
             {
                 musicnum = mus_runnin + (umusicnum % (mus_nrftl1 - mus_runnin));
@@ -1182,6 +1199,12 @@ void S_StopMusic(void)
 }
 
 #ifdef __EMSCRIPTEN__
+// [sharedoom] The playing song's lump, or -1 (tests: sd_ml.c)
+int S_SD_PlayingLump(void)
+{
+    return mus_playing ? mus_playing->lumpnum : -1;
+}
+
 // [sharedoom] The shell changed the music synth: rebuild the music module
 // (i_sound.c) and start the song that was playing again in the new one.
 void S_SD_RestartMusic(void)

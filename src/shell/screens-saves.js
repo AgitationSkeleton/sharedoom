@@ -8,6 +8,8 @@ import { saves, SLOTS_PER_PAGE, PAGES } from '../storage/saves.js';
 import { IWADS } from './catalog.js';
 import { clone } from './theme.js';
 import { library, iwadGame, engineFile } from '../wads/library.js';
+import { registerMl } from '../wads/masterlevels.js';
+import { mlModeOf } from '../wads/mldata.js';
 
 const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 const two = (n) => String(n).padStart(2, '0');
@@ -66,7 +68,8 @@ function resolveGame(meta) {
   }
   let files;
   try {
-    files = meta.pwads.map((p) => (p.sha1 ? engineFile(p.sha1) : p.file));
+    // (a Master Levels game's PWAD is built again from the player's own files)
+    files = meta.pwads.map((p) => (p.sha1 ? engineFile(p.sha1) : mlModeOf(p.file) ? registerMl(mlModeOf(p.file)) : p.file));
   } catch (e) {
     throw new Error('A WAD of this game is no longer on this device.');
   }
@@ -126,7 +129,6 @@ export function saveScreens(app, S) {
   async function doSave(ref, slot, name) {
     const eng = app.engine;
     if (!canSaveNow()) { message('Save Game', 'You can\'t save if you aren\'t playing.'); return; }
-    app.records?.stop();                   // (a game with saves or loads makes no High Scores)
     const sb = eng.scoreboard(), st = Array.from(eng.status());
     const n = fileNo(slot);
     const path = eng.savePath(n);
@@ -197,11 +199,11 @@ export function saveScreens(app, S) {
   async function doLoad(meta) {
     let bytes;
     try { bytes = await saves.bytes(meta.game, meta.slot); } catch (e) { bytes = null; }
-    app.records?.stop();
     if (!bytes) { message('Load Game', 'This save could not be read.'); return; }
     const n = fileNo(meta.slot);
     // the same game: straight into the running engine
     if (plain() && gameRef(app.current).key === meta.game) {
+      app.records?.loaded();               // (High Scores: not this level, the next ones)
       if (!app.engine.load(n, bytes)) { message('Load Game', 'The game could not be loaded.'); return; }
       app.resume();
       return;

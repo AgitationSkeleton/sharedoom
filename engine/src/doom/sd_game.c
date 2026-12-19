@@ -12,6 +12,8 @@
 #include "doomdef.h"
 #include "d_main.h"
 #include "doomstat.h"
+#include "crispy.h"
+#include "m_argv.h"
 #include "g_game.h"
 #include "p_local.h"
 #include "d_loop.h"
@@ -124,8 +126,20 @@ boolean SD_DamageAllowed(mobj_t *target, mobj_t *inflictor, mobj_t *source, int 
 // see who did it. Vanilla only remembers a shooter whose hit the barrel
 // survived. Netgames only, never in a demo (single player and demos as
 // vanilla).
+// A Chocolate Doom server's game (-sdchoco): vanilla game logic only, so every client of the
+// server plays the same game: none of ShareDoom's netgame changes (barrels, shared keys).
+static boolean SD_ChocoGame(void)
+{
+    static int choco = -1;
+    if (choco < 0)
+        choco = M_CheckParm("-sdchoco") > 0;
+    return choco;
+}
+
 void SD_BarrelBlame(mobj_t *barrel, mobj_t *source)
 {
+    if (SD_ChocoGame())
+        return;
     if (barrel->type == MT_BARREL && source && source->player && netgame && !demoplayback && !demorecording)
         barrel->target = source;
 }
@@ -141,7 +155,7 @@ void SD_ShareCard(player_t *player, int card)
     static char text[MAXPLAYERS][40];
     int p;
 
-    if (!netgame || deathmatch || demoplayback || demorecording || card < 0 || card >= NUMCARDS)
+    if (!netgame || deathmatch || demoplayback || demorecording || card < 0 || card >= NUMCARDS || SD_ChocoGame())
         return;
     for (p = 0; p < MAXPLAYERS; p++)
     {
@@ -465,6 +479,9 @@ SD_EXPORT int *sharedoom_game_status(void)
         extern int sd_wipes;
         gstatus[49] = sd_wipes;     // screen wipes started (d_main.c D_Display)
     }
+    gstatus[50] = gamemission;      // (doom2, pack_tnt, pack_plut, pack_nerve, pack_master...: d_mode.h)
+    gstatus[51] = gamemode;         // (shareware, registered, commercial, retail)
+    gstatus[52] = (crispy->havee1m10 ? 1 : 0) | (crispy->havemap33 ? 2 : 0);   // the Xbox levels (src/wad/xbox.js)
     return gstatus;
 }
 
@@ -548,3 +565,9 @@ SD_EXPORT int *sharedoom_scoreboard(void)
     return board;
 }
 #endif
+
+// [sharedoom] A line's special in the current level (tests: the Xbox secret exits, p_setup.c), -1 if none.
+SD_EXPORT int sharedoom_line_special(int n)
+{
+    return (gamestate == GS_LEVEL && n >= 0 && n < numlines) ? lines[n].special : -1;
+}

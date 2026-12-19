@@ -10,7 +10,13 @@ Checks: High Scores sits right above Options; a finished level is recorded and l
 Weekly and All Time, each player's best); an Ultra Nightmare finish goes to its own table; a
 skirmish map goes to Deathmatch (wins, losses, K:D); nothing from a game with a cheat, a
 Randomizer run or a name outside the name rules; the webhook gets each accepted score; the
-screen has the Find Game look with Back in its box.
+screen has the Find Game look with Back in its box. Doom II (the real DOOM2.WAD from the Steam
+folders when it is there, read into memory only; else a stand-in built from Freedoom: Phase 2)
+from MAP01 on: each level, one after another through its intermission, is recorded, also after
+a quick save and an asset swap; a level a save was loaded into is not, the next one is. Doom II's
+High Scores face is Doomguy from the player's own IWAD, never Freedoom's.
+
+Ports here: SHAREDOOM_TEST_PORT, SCORES_SERVER_PORT (+3: wrangler's inspector), SCORES_HOOK_PORT.
 """
 import functools, http.server, json, os, shutil, subprocess, sys, tempfile, threading, time, urllib.request
 from playwright.sync_api import sync_playwright
@@ -22,6 +28,48 @@ from browser import launch, new_page  # noqa: E402
 PORT = int(os.environ.get('SHAREDOOM_TEST_PORT', '8897'))
 SPORT = int(os.environ.get('SCORES_SERVER_PORT', '8898'))
 HPORT = int(os.environ.get('SCORES_HOOK_PORT', '8899'))
+DOOM2_PATHS = [os.environ.get('SCORES_DOOM2', ''), r'D:\SteamLibrary\steamapps\common\Doom 2\base\DOOM2.WAD',
+               r'D:\SteamLibrary\steamapps\common\Ultimate Doom\rerelease\doom2.wad']
+FILES = {}
+
+
+def doom2_wad():
+    """The real DOOM2.WAD (memory only, never stored), else a stand-in from Freedoom: Phase 2."""
+    for path in DOOM2_PATHS:
+        if path and os.path.exists(path):
+            with open(path, 'rb') as f:
+                return f.read(), True
+    import struct
+    fd = open(os.path.join(ROOT, 'wads', 'freedoom2.wad'), 'rb').read()
+    n, off = struct.unpack_from('<ii', fd, 4)
+    lumps = []
+    for i in range(n):
+        o, size, name = struct.unpack_from('<ii8s', fd, off + 16 * i)
+        name = name.rstrip(b'\0').decode('ascii', 'replace')
+        if name != 'FREEDOOM':
+            lumps.append((name, fd[o:o + size]))
+    data, dirs, pos = b'', b'', 12
+    for name, d in lumps:
+        dirs += struct.pack('<ii8s', pos, len(d), name.encode('ascii'))
+        data += d
+        pos += len(d)
+    return b'IWAD' + struct.pack('<ii', len(lumps), pos) + data + dirs, False
+
+
+class Files(Quiet):
+    def do_GET(self):
+        if self.path.startswith('/__sd/'):
+            b = FILES.get(self.path[6:])
+            if b is None:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/octet-stream')
+            self.send_header('Content-Length', str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+            return
+        super().do_GET()
 SERVER = f'http://127.0.0.1:{SPORT}'
 HOOKED = []
 RULES = json.dumps({'strong': ['zorp'], 'weak': ['gnu'], 'allow': ['zorpington']})
@@ -48,10 +96,11 @@ def start_wrangler(state):
         if not js:
             sys.exit('wrangler not found: npm install in server/, or set WRANGLER_JS')
     admin = os.urandom(16).hex()
-    proc = subprocess.Popen([shutil.which('node'), js, 'dev', '--port', str(SPORT), '--ip', '127.0.0.1', '--show-interactive-dev-session=false',
+    proc = subprocess.Popen([shutil.which('node'), js, 'dev', '--port', str(SPORT), '--inspector-port', str(SPORT + 3),   # (+1 is the mock webhook's port by default) '--ip', '127.0.0.1', '--show-interactive-dev-session=false',
                              '--var', f'DISCORD_WEBHOOK:http://127.0.0.1:{HPORT}/hook', '--var', f'NAME_RULES:{RULES}',
                              '--var', f'SCORES_ADMIN:{admin}', '--persist-to', state],
-                            cwd=os.path.join(ROOT, 'server'), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                            cwd=os.path.join(ROOT, 'server'), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            creationflags=getattr(subprocess, 'IDLE_PRIORITY_CLASS', 0))
     for _ in range(120):
         time.sleep(0.5)
         try:
@@ -78,7 +127,7 @@ window.__t = {
   ku: (c) => window.dispatchEvent(new KeyboardEvent('keyup', { code: c, bubbles: true })),
   async tap(c) { __t.kd(c); await __t.w(40); __t.ku(c); await __t.w(80); },
   labels: () => __shell.menu.items.map(it => it.label || it.text || it.type),
-  async until(f, ms = 10000) { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (f()) return true; await __t.w(50); } return false; },
+  async until(f, ms = 10000, every = 50) { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (f()) return true; await __t.w(every); } return false; },
   async inLevel() { await __t.until(() => __shell.engine?.running && __shell.engine.status()[0] === 0 && __shell.engine.status()[4], 20000); await __t.w(500); },
   async name(n) { const s = await import('/src/shell/settings.js'); s.update({ name: n }); },
   async game(iwadId, ep, map, skill, opts = {}) {
@@ -97,6 +146,34 @@ window.__t = {
     await __t.until(() => __shell.records.log.replies.length > n, 5000);
     await __t.w(600);
     return { posted: __shell.records.log.posted.length - p, reply: __shell.records.log.replies[n] || null };
+  },
+  // Doom II one level after another: through each intermission as a player would (use, use...)
+  async skip() {
+    const e = __shell.engine;
+    await __t.until(() => e.recordStatus()?.[1] !== 0, 5000);
+    return __t.until(() => {
+      const s = e.recordStatus();
+      if (s && s[1] === 0) return true;
+      // (held for some tics: at idle priority a short tap can fall between two of them)
+      e.key(true, 101, 101); e.key(true, 157, 0);            // (Use and Fire: Ctrl, as a player taps through)
+      setTimeout(() => { e.key(false, 101, 101); e.key(false, 157, 0); }, 300);
+      return false;
+    }, 30000, 700);
+  },
+  // the level's time must be at least a second; its token must be here before it is left
+  async level(ms = 3000) {                                // (at idle priority a second of game time takes longer)
+    const tk = __shell.records.log.tokens;
+    await __t.until(() => __shell.engine.recordStatus()?.[1] === 0, 20000);
+    await __t.until(() => __shell.records.log.tokens > tk, 4000);
+    await __t.w(ms);
+    const n = __shell.records.log.replies.length, p = __shell.records.log.posted.length;
+    const map = __shell.engine.scoreboard().map;
+    __shell.engine.mod._sharedoom_test_exit();
+    await __t.until(() => __shell.records.log.replies.length > n, 5000);
+    await __t.w(300);
+    const body = __shell.records.log.posted[p];
+    return { map, posted: __shell.records.log.posted.length - p, sent: body?.map || null, time: body?.time, skill: body?.skill,
+      reply: __shell.records.log.replies[n] || null };
   },
   async toMain() { if (__shell.state !== 'title') { __shell.quitToTitle(); await __t.until(() => __shell.state === 'title'); await __t.w(1200); } __shell.menu.reset(__shell.menu.stack[0]); },
   item: (label) => __shell.menu.items.find(it => it.label === label),
@@ -173,13 +250,52 @@ async () => {
   r.doom1Only = await t.show('level', 'all', 'freedoom1');
   r.un = { ...r.un, list: await t.show('un', 'week') };
   r.dmList = await t.show('dm', 'all');
+  // Doom II from MAP01: every level recorded, one after another
+  const lib = (await import('/src/wads/library.js'));
+  await lib.library.ready();
+  const d2e = await lib.library.addBytes(new Uint8Array(await (await fetch('/__sd/DOOM2.WAD')).arrayBuffer()), 'DOOM2.WAD');
+  const d2 = lib.iwadGame(d2e);
+  r.d2 = { game: d2.game, commercial: d2.commercial, chain: [] };
+  await t.toMain();
+  await __shell.startGame(d2, d2.episodes[0], 2);
+  await t.inLevel();
+  const tokens0 = __shell.records.log.tokens;
+  r.d2.chain.push(await t.level());                      // MAP01
+  await t.skip();
+  await t.until(() => __shell.records.log.tokens > tokens0, 4000);
+  await __shell.saves.quickSave();                      // (F6) in MAP02
+  await t.w(400);
+  r.d2.chain.push(await t.level());                      // MAP02, after a quick save
+  await t.skip();
+  await __shell.swapAssets();                            // (the music or the Doom 1 look changed)
+  await t.until(() => __shell.engine?.running && __shell.engine.recordStatus()?.[1] === 0, 20000);
+  await t.w(1500);
+  r.d2.chain.push(await t.level(1500));                  // MAP03, in the new engine
+  await t.skip();
+  r.d2.chain.push(await t.level());                      // MAP04
+  await t.skip();
+  await __shell.saves.quickLoad();                      // (F9) back into MAP02: not recorded
+  await t.w(1500);
+  r.d2.loaded = await t.level();
+  await t.skip();
+  r.d2.after = await t.level();                          // MAP03 again: recorded
+  // Doom II's face on High Scores: the player's own IWAD's, not Freedoom's
+  const { assets } = await import('/src/shell/lobby/assets.js');
+  const { artIwad } = await import('/src/shell/lobby/findgame.js');
+  const px = (c) => (c ? Array.from(c.getContext('2d').getImageData(0, 0, c.width, c.height).data).join(',') : null);
+  const pic = async (src) => { for (let i = 0; i < 100; i++) { const c = assets.picture(src, 'STFST01'); if (c) return c; await t.w(50); } return null; };
+  const own = await pic({ iwad: 'doom2', iwadSha1: d2.sha1 }), fd2 = await pic('freedoom2');
+  const shown = await pic(artIwad({ iwad: 'doom2' }));
+  r.face = { own: !!own, same: px(shown) === px(own), freedoom: px(shown) === px(fd2) };
   return r;
 }
 """
 
 
 def main():
-    srv = http.server.ThreadingHTTPServer(('127.0.0.1', PORT), functools.partial(Quiet, directory=ROOT))
+    FILES['DOOM2.WAD'], real_doom2 = doom2_wad()
+    print('Doom II:', 'the real DOOM2.WAD' if real_doom2 else 'a stand-in from Freedoom: Phase 2', flush=True)
+    srv = http.server.ThreadingHTTPServer(('127.0.0.1', PORT), functools.partial(Files, directory=ROOT))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     hook = http.server.ThreadingHTTPServer(('127.0.0.1', HPORT), Hook)
     threading.Thread(target=hook.serve_forever, daemon=True).start()
@@ -214,6 +330,15 @@ def main():
             check('a Randomizer run records nothing', r['rando']['posted'] == 0, r['rando'])
             check('a name outside the name rules is refused', (r['badName']['reply'] or {}).get('error') == 'name', r['badName'])
             check('a skirmish map is recorded as a deathmatch result', (r['dm']['reply'] or {}).get('ok') and r['dm']['posted'] == 1, r['dm'])
+            d2 = r['d2']
+            ch = d2['chain']
+            check('Doom II is the commercial IWAD', d2['game'] == 'doom2' and d2['commercial'], d2)
+            check('Doom II MAP01-MAP04, one after another, each recorded (with a quick save, an asset swap)',
+                  [c['sent'] for c in ch] == ['MAP01', 'MAP02', 'MAP03', 'MAP04'] and all(c['posted'] == 1 and (c['reply'] or {}).get('ok') for c in ch), ch)
+            check('the level a save was loaded into is not recorded', d2['loaded']['posted'] == 0 and d2['loaded']['map'] == 2, d2['loaded'])
+            check('the level after it is', d2['after']['sent'] == 'MAP03' and (d2['after']['reply'] or {}).get('ok'), d2['after'])
+            check("Doom II's High Scores face: the player's own IWAD's, not Freedoom's",
+                  r['face']['own'] and r['face']['same'] and not r['face']['freedoom'], r['face'])
             check('the screen has the Find Game look', r['title'] == 'High Scores' and 'layout-find' in (r['layout'] or ''), r['layout'])
             check('Table, Period, Game and Search, with Back in the box', all(x in r['labels'] for x in ('Table', 'Period', 'Game', 'Search', 'Back')), r['labels'])
             wk = r['weekLevels']['rows']

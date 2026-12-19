@@ -1553,6 +1553,21 @@ static void G_CheckDemoStatusAtExit (void)
 
 static const char *const loadparms[] = {"-file", "-merge", NULL};
 
+// [sharedoom] Only ShareDoom's own sdxbox.wad (the Xbox levels: src/wad/xbox.js) on top of the
+// IWAD: the shareware may load it (no other PWAD).
+static boolean SD_OnlyXboxPwad(void)
+{
+    const char *iwadname = M_BaseName(iwadfile);
+    lumpindex_t i;
+    for (i = 0; i < numlumps; i++)
+    {
+        const char *w = W_WadNameForLump(lumpinfo[i]);
+        if (strcasecmp(w, iwadname) && strcasecmp(w, "sdxbox.wad"))
+            return false;
+    }
+    return true;
+}
+
 //
 // D_DoomMain
 //
@@ -2204,7 +2219,7 @@ void D_DoomMain (void)
 	};
 	int i;
 	
-	if ( gamemode == shareware)
+	if ( gamemode == shareware && !SD_OnlyXboxPwad())   // [sharedoom] its own Xbox levels' PWAD is allowed
 	    I_Error(DEH_String("\nYou cannot -file with the shareware "
 			       "version. Register!"));
 
@@ -2264,7 +2279,7 @@ void D_DoomMain (void)
                        (W_CheckNumForName("wilv50") != -1);
 
     // [crispy] check for presence of E1M10
-    crispy->havee1m10 = (gamemode == retail) &&
+    crispy->havee1m10 = (gamemode == retail || gamemode == registered || gamemode == shareware) &&   // [sharedoom] any Doom 1 (src/wad/xbox.js)
                        (W_CheckNumForName("e1m10") != -1) &&
                        (W_CheckNumForName("sewers") != -1);
 
@@ -2383,7 +2398,7 @@ void D_DoomMain (void)
             // [crispy] only if second argument is not another option
             if (p + 2 < myargc && myargv[p+2][0] != '-')
             {
-                startmap = myargv[p+2][0]-'0';
+                startmap = atoi(myargv[p+2]);   // [sharedoom] two digits too: E1M10 "Sewers"
             }
             else
             {

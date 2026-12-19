@@ -1396,6 +1396,14 @@ void R_DrawPlayerSprites (void)
     if (crispy->crosshair == CROSSHAIR_PROJECTED)
 	R_DrawLSprite();
 
+    // [sharedoom] what was drawn of this page's player's weapon (sd_net.c: tests)
+    if (viewplayer == &players[consoleplayer])
+    {
+	extern int sd_drawnpsp[2];
+	sd_drawnpsp[0] = viewplayer->psprites[ps_weapon].state ? (int) (viewplayer->psprites[ps_weapon].state - states) : -1;
+	sd_drawnpsp[1] = viewplayer->psprites[ps_flash].state ? (int) (viewplayer->psprites[ps_flash].state - states) : -1;
+    }
+
     // add all active psprites
     for (i=0, psp=viewplayer->psprites;
 	 i<numrpsprites; // [crispy] A11Y number of player sprites to draw

@@ -16,7 +16,7 @@ import { cleanCode } from '../../online/net.js';
 import { catalog } from '../../wads/library.js';
 import { assets } from './assets.js';
 import { mapLines, drawMap } from './automap.js';
-import { MODE_NAME } from './game.js';
+import { MODE_NAME, mapLump, mapNumber } from './game.js';
 
 // The bundled IWAD whose art stands in for a game (stock thumbnail, marine sprite).
 const STOCK = { doom1: 'doom1', doom: 'doom1', doom2: 'freedoom2', plutonia: 'freedoom2', tnt: 'freedoom2',
@@ -59,6 +59,8 @@ function catalogTitle(id, map) {
 }
 
 export const stockIwad = (g) => (g?.episode === 'limewar' ? 'freedm' : STOCK[g?.iwad] || 'doom1');
+/** A game's face and marine (assets.picture): a commercial game's own (the player's copy, else Doomguy), never Freedoom's. */
+export const artIwad = (g) => (g?.episode !== 'limewar' && iwadInfo(g?.iwad)?.commercial ? assets.art(g.iwad) : stockIwad(g));
 
 /** The room's name, or "<Host>'s Lobby" when the host left the default. */
 export function roomTitle(r) {
@@ -75,7 +77,7 @@ export function mapLine(g) {
   const m = iwad && ep ? mapsOf(iwad, ep).find((x) => x.map === g.map) : null;
   const pwad = (g.wads || []).find((w) => !(w.catalogId && BUNDLED[w.catalogId]));
   if (pwad) {
-    const t = pwad.catalogId && catalogTitle(pwad.catalogId, g.map);
+    const t = pwad.catalogId && catalogTitle(pwad.catalogId, mapNumber(g));
     return `${t || m?.lump || g.mapName || ''} (${pwad.title || pwad.name})`;
   }
   const name = m?.name || (g.mapName || '').replace(/^(E\dM\d|MAP\d\d)\s*/, '') || m?.lump || g.mapName || '';
@@ -199,7 +201,7 @@ export function findGameScreen(F) {
         side.className = 'rside';
         const count = document.createElement('div');
         count.className = 'rcount';
-        const marine = assets.picture(stockIwad(r.game), 'PLAYA1');
+        const marine = assets.picture(artIwad(r.game), 'PLAYA1');
         if (marine) { const m = clone(marine, S / 2); m.className = 'marine'; count.append(m); }
         count.append(txt(`${players}/${max}`, isFull ? 'red' : 'white'));
         const net2 = document.createElement('div');
@@ -233,7 +235,7 @@ export function findGameScreen(F) {
       if (curated(g)) {
         const pw = (g.wads || []).find((w) => !(w.catalogId && BUNDLED[w.catalogId]));
         if (pw) {
-          lines = pw.catalogId ? catalogPreview(pw.catalogId, g.map) : null;
+          lines = pw.catalogId ? catalogPreview(pw.catalogId, mapLump(g) || g.map) : null;
           if (lines === undefined) { lines = null; th.pending = true; }
         }
         else {

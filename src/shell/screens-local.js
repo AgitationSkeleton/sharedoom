@@ -68,9 +68,14 @@ export function localStart(setup) {
   const devices = setup.devices.slice(0, n);
   // Facing (2 players, one with touch): player 2's view and touch controls turned 180 degrees
   const facing = n === 2 && devices.includes('touch') && setup.facing !== false;
+  // Orientation (2 players, one with touch): Portrait, the phone upright, a player at either end, one
+  // view above the other; Landscape, the two views as Two views says; Auto: as the screen is held now
+  const orient = n === 2 && devices.includes('touch') ? setup.orient || 'auto' : null;
+  const upright = orient === 'portrait' || (orient === 'auto' && innerHeight > innerWidth);
+  const side = upright ? false : setup.side;
   // (mutators that may place Doom II's things: a Doom 1 game gets its stand-ins, main.js)
   const standins = !!(rules.mutators & STANDIN_MUTATORS) && DOOM1_GAMES.includes(g.iwad.game || g.iwad.id);
-  return { iwad: g.iwad, files: g.ep.files || [], args, devices, names: setup.names.slice(0, n), side: setup.side, facing, standins };
+  return { iwad: g.iwad, files: g.ep.files || [], args, devices, names: setup.names.slice(0, n), side, facing, orient, standins };
 }
 
 /** Why a setup cannot start, or null. */
@@ -168,6 +173,9 @@ export function localScreens(app, S) {
         if (L.devices.slice(0, 2).includes('touch')) {
           items.push({ type: 'choice', label: 'Seats', id: 'facing', options: [[true, 'Facing'], [false, 'Same way']],
             get: () => settings.local.facing, set: (v) => set({ facing: v }) });
+          // the phone upright, a player at either end (one view above the other), or on its side
+          items.push({ type: 'choice', label: 'Orientation', id: 'orient', options: [['auto', 'Auto'], ['portrait', 'Portrait'], ['landscape', 'Landscape']],
+            get: () => settings.local.orient, set: (v) => set({ orient: v }) });
         }
       }
       items.push({ type: 'heading', label: 'Mutators', left: true },

@@ -86,6 +86,7 @@
 #include "sd_rando.h" // [sharedoom]
 #include "sd_un.h" // [sharedoom]
 #include "sd_saver.h" // [sharedoom]
+#include "sd_ml.h" // [sharedoom] the Master Levels
 #endif
 #include "v_trans.h" // [crispy] colored "always run" message
 
@@ -1113,6 +1114,8 @@ void G_DoLoadLevel (void)
         skytexture = R_TextureNumForName(skytexturename);
     }
 #ifdef __EMSCRIPTEN__
+    if (SD_ML_Sky(gamemap) && R_CheckTextureNumForName(SD_ML_Sky(gamemap)) >= 0) // [sharedoom] the Master Levels' own
+        skytexture = R_TextureNumForName(SD_ML_Sky(gamemap));
     SD_RandoSky(); // [sharedoom] the Randomizer rolls the sky
 #endif
     // [crispy] sky texture scales
@@ -2254,6 +2257,12 @@ void G_DoCompleted (void)
     wminfo.last = gamemap -1;
     
     // wminfo.next is 0 biased, unlike gamemap
+#ifdef __EMSCRIPTEN__
+    if (SD_ML_Completed(secretexit, &wminfo.next)) // [sharedoom] the Master Levels: the shell's order
+    {
+    }
+    else
+#endif
     if ( gamemission == pack_nerve && gamemap <= 9 )
     {
 	if (secretexit)
@@ -2338,7 +2347,7 @@ void G_DoCompleted (void)
 	} 
 	else
 	if (critical->havee1m10 && gameepisode == 1 && gamemap == 10)
-	    wminfo.next = 1; // [crispy] returning from secret level E1M10 "Sewers"
+	    wminfo.next = 0; // [crispy] returning from secret level E1M10 "Sewers" ([sharedoom] to E1M1, as on the Xbox)
 	else 
 	    wminfo.next = gamemap;          // go to next level 
     }
@@ -2458,6 +2467,11 @@ void G_WorldDone (void)
       // i.e. avoid drawing the splat for E1M9 already
       if (!crispy->havee1m10 || gameepisode != 1 || gamemap != 1)
 	players[consoleplayer].didsecret = true; 
+
+#ifdef __EMSCRIPTEN__
+    if (SD_ML_WorldDone()) // [sharedoom] the Master Levels: next map, the ending, or back to the menu
+	return;
+#endif
 
     if ( gamemission == pack_nerve )
     {

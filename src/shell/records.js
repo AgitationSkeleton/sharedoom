@@ -8,7 +8,10 @@
 //
 // Never recorded: Randomizer runs, Chocolate games (never started through here), splitscreen,
 // demos, games where a cheat was used (the engine says so), team games, single-player games
-// with PWADs (their maps are not the IWAD's), and players without a name.
+// with PWADs (their maps are not the IWAD's), and players without a name. A level a saved game
+// was loaded into (Load Game, F9, a save from the main menu) is not recorded either; the levels
+// after it, each entered through its intermission, are. Saving changes nothing, and neither does
+// an asset swap (the Doom 1 look, the music: the same game goes on in a new engine).
 
 import { serverRoot } from '../online/net.js';
 import { settings } from './settings.js';
@@ -28,6 +31,7 @@ export function initRecords(app) {
 
   async function newToken(r) {
     r.token = null;
+    if (r.loaded) return;                             // (a loaded level: no score)
     try {
       const res = await api('/scores/start', { iwad: r.iwad });
       if (res.ok && res.json.token && run === r) { r.token = res.json.token; log.tokens++; }
@@ -44,7 +48,8 @@ export function initRecords(app) {
 
   function finished(r, st) {
     const eng = r.eng;
-    if (st[0] || st[13]) return;                      // a cheat, a demo
+    if (r.loaded) { r.loaded = false; r.token = null; return; }   // the loaded level: the next one counts
+    if (r.cheated || st[13]) return;                  // a cheat, a demo
     const map = eng.status()[20] ? 'MAP' + two(st[11]) : `E${st[10]}M${st[11]}`;
     if (r.kind === 'level') {
       submit(r, { kind: 'level', map, skill: st[12], time: st[2], par: Math.round(st[3] / 35),
@@ -64,11 +69,18 @@ export function initRecords(app) {
 
   function poll() {
     const r = run;
-    if (!r) return;
+    if (!r || r.swap) return;                         // (an asset swap: its new engine is not up yet)
     if (r.eng !== app.engine || !r.eng.running) { stop(); return; }
     const st = r.eng.recordStatus();
     if (!st) return;
+    if (st[0]) r.cheated = true;                      // (kept across an asset swap's new engine)
     const gs = st[1];
+    if (r.resume) {                                   // an asset swap: until the save is loaded again
+      if (gs !== 0) return;
+      r.resume = false;
+      r.state = 0;
+      return;
+    }
     if (gs === 0 && r.state !== 0) newToken(r);       // a level or match begins
     if (gs === 1 && r.state === 0) finished(r, st);   // ... and is over
     r.state = gs;
@@ -82,8 +94,11 @@ export function initRecords(app) {
 
   app.records = {
     log,
-    /** A game started (app.startGame / app.startNetGame). net: an online room's game. */
-    start(eng, current, { net = false } = {}) {
+    /**
+     * A game started (app.startGame / app.startNetGame / app.startSaved). net: an online room's
+     * game; loaded: it starts from a saved game (that level is not recorded).
+     */
+    start(eng, current, { net = false, loaded = false } = {}) {
       stop();
       if (!eng || !current) return;
       const args = current.args || [];
@@ -91,8 +106,25 @@ export function initRecords(app) {
       if (current.rando || current.local || args.includes('-sdrando')) return;
       if (!dm && (net || (current.files || []).length)) return;
       run = { eng, iwad: current.iwad.game || current.iwad.id, kind: dm ? 'dm' : 'level', un: !!current.un, online: net,
-        state: -1, token: null };
+        state: -1, token: null, loaded: !!loaded, cheated: false, resume: false, swap: false };
       timer = setInterval(poll, 500);
+    },
+    /** A saved game was loaded into the running engine: this level is not recorded. */
+    loaded() {
+      if (!run) return;
+      run.loaded = true;
+      run.token = null;
+    },
+    /** An asset swap begins (app.swapAssets): the old engine is about to go. */
+    swapping() {
+      if (run) run.swap = true;
+    },
+    /** ... and the same game goes on in the new engine, from a save of that moment. */
+    moved(eng) {
+      if (!run || !eng) return;
+      run.eng = eng;
+      run.swap = false;
+      run.resume = true;
     },
     stop,
   };

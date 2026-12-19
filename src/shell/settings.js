@@ -191,6 +191,7 @@ export const DEFAULTS = Object.freeze({
     game: 'doom1:0', map: 1, mode: 'coop', skill: 2, monsters: true, fraglimit: 0, timelimit: 0, side: false,
     bots: 0, botskill: 1, teams: [0, 1, 0, 1], capturelimit: 5, mutators: 0,
     facing: true,            // 2 players with touch: player 2's view and controls turned to face player 1
+    orient: 'auto',          // 2 players with touch: 'auto' (upright: one view above the other), 'portrait', 'landscape'
   },
   lastGame: { iwad: 'doom1', episode: 0, skill: 2 },
   botSkill: 1,               // skirmish bots: 0 Easy, 1 Normal, 2 Hard, 3 Nightmare
@@ -280,6 +281,7 @@ export function validate(raw) {
     capturelimit: clampInt(lo.capturelimit, 0, 100, dl.capturelimit),
     mutators: clampInt(lo.mutators, 0, 31, 0),
     facing: bool(lo.facing, dl.facing),
+    orient: oneOf(lo.orient, ['auto', 'portrait', 'landscape'], dl.orient),
   };
   const lg = r.lastGame || {};
   const game = {};

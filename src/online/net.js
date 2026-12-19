@@ -77,6 +77,15 @@ REASONS.full = 'That lobby is full.';
 const WAD_FRAME = 253;
 const WAD_CHUNK = 60000;
 const WAD_MAX = 64 * 1024 * 1024;
+
+/** A room's curated WAD marked free to pass between players (catalog.json 'share': SIGIL, SIGIL II). */
+async function sharedCurated(w) {
+  if (w.source !== 'catalog' || !w.catalogId) return false;
+  const { catalog } = await import('../wads/library.js');     // (library.js imports this file)
+  await catalog.ready();
+  const c = catalog.get(w.catalogId);
+  return !!(c?.share && c.sha1 === w.sha1);
+}
 const WAD_IDLE_MS = 60000;
 const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 const unhex = (s) => Uint8Array.from(s.match(/../g).map((h) => parseInt(h, 16)));
@@ -358,9 +367,11 @@ export class Online {
   serveWads(getBytes) { this.wadSource = getBytes; }
 
   async serveWad(m) {
-    // only the host serves, and only a WAD of its own game that it added from its files (the
-    // source decides the rest: library.shareable never hands out an IWAD)
-    const ref = this.isHost && this.room?.game?.wads?.find((w) => w.sha1 === m.sha1 && w.source === 'upload');
+    // only the host serves, and only a WAD of its own game that it added from its files, or a
+    // curated one free to pass on (SIGIL) for a player whose download failed (the source decides
+    // the rest: library.shareable never hands out an IWAD)
+    const w = this.isHost && this.room?.game?.wads?.find((x) => x.sha1 === m.sha1);
+    const ref = w && (w.source === 'upload' || await sharedCurated(w)) ? w : null;
     let bytes = null;
     try { bytes = ref && this.wadSource ? await this.wadSource(m.sha1) : null; } catch (e) { bytes = null; }
     if (!bytes || bytes.length > WAD_MAX || (await sha1Hex(bytes)) !== m.sha1) {

@@ -40,6 +40,7 @@
 #include "sounds.h"
 #ifdef __EMSCRIPTEN__
 #include "sd_rando.h" // [sharedoom]
+#include "sd_ml.h" // [sharedoom] the Master Levels
 #endif
 
 
@@ -1756,6 +1757,10 @@ boolean SD_CheckBossEnd(mobjtype_t type)
 
 boolean P_CheckMapTag666 (void)
 {
+#ifdef __EMSCRIPTEN__
+    if (SD_ML_Tag666() >= 0) // [sharedoom] the Master Levels: the original MAP07s
+        return SD_ML_Tag666();
+#endif
     if (gamemode == commercial)
     {
         if (gamemission == pack_master)

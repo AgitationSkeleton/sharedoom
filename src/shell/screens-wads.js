@@ -15,8 +15,9 @@
 // Also: the Singleplayer rows for library IWADs and PWADs (libraryGames) and the credits page for
 // the catalog (wadCredits).
 
-import { library, catalog, idgames, IWAD_KINDS, basesFor, iwadGame, pwadEpisode, SORT_NAMES } from '../wads/library.js';
+import { library, catalog, idgames, IWAD_KINDS, basesFor, iwadNeeds, iwadGame, pwadEpisodes, SORT_NAMES } from '../wads/library.js';
 import { IWADS } from './catalog.js';
+import { mlAvailable, isMlEntry } from '../wads/masterlevels.js';
 import { clone } from './theme.js';
 
 const H = (label) => ({ type: 'heading', label });
@@ -384,20 +385,33 @@ function textItems(texts) {
  * add-ons (pick the IWAD, then the skill), and the WADs tab itself.
  */
 export function libraryGames(app, S) {
-  const openIwad = (g) => (g.episodes.length > 1 ? app.menu.push(S.episodes(g)) : S.play(g, g.episodes[0]));
+  // (Doom II: the Master Levels are an episode once all of them are in the library; their own menu)
+  const withMl = (g) => (g.game === 'doom2' && mlAvailable()
+    ? { ...g, episodes: [g.episodes[0], { id: 'doom2.ml', title: 'Master Levels', ml: 'menu', map: 1 }, ...g.episodes.slice(1)] } : g);
+  const openIwad = (g) => { g = withMl(g); return g.episodes.length > 1 ? app.menu.push(S.episodes(g)) : S.play(g, g.episodes[0]); };
   // Chex Quest needs chex.deh: fetch it (once, from the catalog) before the game can start
   const startIwad = (g) => (g.extra ? task(app.menu, g.title, () => g.extra(), () => openIwad(g)) : openIwad(g));
   const bundled = (id) => IWADS.find((w) => w.id === id);
 
-  // The IWADs a PWAD can run on that this device has: bundled ones (not the shareware IWAD) and library ones.
+  // The IWADs a PWAD can run on that this device has: bundled ones (not the shareware IWAD) and library ones
+  // that have the levels it needs (SIGIL: E4M1, The Ultimate Doom; Freedoom: Phase 1 has them too).
+  const fits = (entry, e) => iwadNeeds(entry).every((n) => (e.maps || []).includes(n));
   const basesOf = (entry) => {
     const out = [];
     for (const id of basesFor(entry)) {
       const b = bundled(id);
       if (b && b.id !== 'doom1') out.push(b);
-      for (const e of library.list({ kind: 'iwad', game: id })) out.push(iwadGame(e, bundled(id)?.episodes));
+      for (const e of library.list({ kind: 'iwad', game: id })) if (fits(entry, e)) out.push(iwadGame(e, bundled(id)?.episodes));
     }
     return out;
+  };
+  // the player's IWADs of the right game that lack levels a PWAD needs (registered Doom for SIGIL)
+  const unfit = (entry) => basesFor(entry).flatMap((id) => library.list({ kind: 'iwad', game: id })).filter((e) => !fits(entry, e));
+
+  // An add-on on an IWAD: its episode (or a choice of them: DTWID has three), then the skill.
+  const playOn = (g, entry) => {
+    const eps = pwadEpisodes(entry, g);
+    return eps.length > 1 ? app.menu.push(S.episodes({ ...g, episodes: eps })) : S.play(g, eps[0]);
   };
 
   S.libraryBase = (entry) => ({
@@ -407,8 +421,9 @@ export function libraryGames(app, S) {
       const want = basesFor(entry)[0];
       return [
         H('Play on'),
-        ...bases.map((g) => ({ type: 'action', label: g.title, run: () => S.play(g, pwadEpisode(entry, g)) })),
+        ...bases.map((g) => ({ type: 'action', label: g.title, run: () => playOn(g, entry) })),
         ...(bases.length ? [] : [P(`This needs ${IWAD_KINDS[want].title}. Add your own ${IWAD_KINDS[want].file} first.`, { center: true })]),
+        ...(unfit(entry).length ? [P(`Your ${IWAD_KINDS[unfit(entry)[0].game].title} has no ${iwadNeeds(entry).join(', ')}: this needs The Ultimate Doom.`, { center: true, color: 'gray' })] : []),
         ...(IWAD_KINDS[want].commercial && !library.list({ kind: 'iwad', game: want }).length ? [
           GAP,
           { type: 'action', label: `Add ${IWAD_KINDS[want].title}`, run: () => task(app.menu, 'Add IWAD', () => library.pickFile({ accept: 'iwad', expect: want }), () => app.menu.render()) },
@@ -418,10 +433,12 @@ export function libraryGames(app, S) {
   });
 
   // A PWAD goes straight to its free IWAD unless the player has a commercial IWAD it runs on
-  // too: only then (or when it needs one they lack) the "Play on" screen.
+  // too: only then (or when it needs one they lack) the "Play on" screen. A catalog entry made
+  // for a commercial IWAD (SIGIL, Plutonia 2...) always shows it, with the button to add that IWAD.
+  const madeFor = (e) => { const c = catalog.get(e.catalogId || e.alt); return !!(c?.bases && IWAD_KINDS[c.bases[0]]?.commercial); };
   const openPwad = (e) => {
     const bases = basesOf(e);
-    if (bases.length && !bases.some((g) => g.commercial)) return S.play(bases[0], pwadEpisode(e, bases[0]));
+    if (bases.length && !bases.some((g) => g.commercial) && !madeFor(e)) return playOn(bases[0], e);
     return app.menu.push(S.libraryBase(e));
   };
 
@@ -434,7 +451,8 @@ export function libraryGames(app, S) {
       return { type: 'action', label: g().title,
         run: () => (open ? (g().extra ? task(app.menu, g().title, () => g().extra(), () => open(g())) : open(g())) : startIwad(g())) };
     }),
-    pwads: () => library.list({ kind: 'pwad' }).filter((e) => e.maps.length).map((e) => ({
+    // (the Master Levels' own files are played from Doom II's Master Levels episode)
+    pwads: () => library.list({ kind: 'pwad' }).filter((e) => e.maps.length && !(isMlEntry(e) && mlAvailable())).map((e) => ({
       type: 'action', label: e.author ? `${e.title.slice(0, 22)}  by ${e.author.split(',')[0].slice(0, 16)}` : e.title.slice(0, 30),
       run: () => openPwad(e),
     })),
@@ -461,7 +479,7 @@ export function wadCredits() {
         P(`${c.licence} ${sourceHost(c.page)}`, { color: 'gray' }),
       ]),
       RULE,
-      P('Archives: idgames (Doomworld and mirrors), Sentinel\'s Playground.', { color: 'gray' }),
+      P('Archives: idgames (Doomworld and mirrors), Sentinel\'s Playground, Romero Games (SIGIL).', { color: 'gray' }),
     ],
   };
 }

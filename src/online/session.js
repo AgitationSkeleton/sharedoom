@@ -17,6 +17,7 @@ import { iwadById, iwadInfo, episodeById, PWADS } from '../shell/catalog.js';
 import { rulesArgs, slotTeams, isTeamMode, STANDIN_MUTATORS } from '../shell/rules.js';
 import { DOOM1_GAMES } from '../wad/randopool.js';
 import { cleanFileName } from '../wads/identify.js';
+import { ML_SHA1, mlOrderOf, mlFileName } from '../wads/mldata.js';
 import { stockWads } from '../shell/lobby/game.js';
 
 const KIND = { empty: 0, human: 1, bot: 2 };
@@ -143,7 +144,7 @@ export class NetSession {
     const { files, refs } = gameWads(game, await stockWads(game.wads));
     let fileEntries = [];
     try {
-      fileEntries = await this.libraryWads(refs);
+      fileEntries = await this.libraryWads(refs, game);
     } catch (e) {
       this.hooks.status?.(e.message || 'Could not get the game\'s WADs.');
       if (!host) this.net.leaveGame();
@@ -187,7 +188,16 @@ export class NetSession {
 
   // WADs of the game this page does not bundle: from the wads library (src/wads/library.js, if
   // present), fetching what is missing (upload-source ones from the host through the room).
-  async libraryWads(refs) {
+  async libraryWads(refs, game = null) {
+    // The Master Levels: every node builds the game's PWAD from its own copy (retail: never sent)
+    const ml = refs.some((w) => w.sha1 === ML_SHA1) && mlOrderOf(game?.episode);
+    if (refs.some((w) => w.sha1 === ML_SHA1)) {
+      if (!ml) throw new Error('Unknown Master Levels game.');
+      const { buildMl, mlAvailable } = await import('../wads/masterlevels.js');
+      if (!mlAvailable()) throw new Error('This game needs the Master Levels: add your copy in WADs.');
+      const rest = await this.libraryWads(refs.filter((w) => w.sha1 !== ML_SHA1));
+      return [...rest, { name: mlFileName(ml), bytes: await buildMl(ml) }];
+    }
     if (!refs.length) return [];
     const lib = this.app.wadLibrary;
     if (!lib) throw new Error('This game needs WADs this page cannot load.');

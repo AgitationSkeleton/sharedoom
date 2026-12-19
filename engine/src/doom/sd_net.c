@@ -66,14 +66,21 @@ EMSCRIPTEN_KEEPALIVE int *sharedoom_net_status(void)
 
 // What the last frame drew (tests and diagnostics: input delay): the view's x,
 // y, z (fixed point) and angle, the frames drawn, and the times the view's own
-// player stood in front of it (r_things.c: never drawn).
-static int view[6];
+// player stood in front of it (r_things.c: never drawn); the weapon's and the
+// flash's state drawn (-1 none), the sounds started from this page's player
+// (sd_online.c), and that player's ammo for its weapon in the game (not drawn
+// ahead; -1 none).
+int sd_drawnpsp[2] = { -1, -1 };
+static int view[10];
 EMSCRIPTEN_KEEPALIVE int *sharedoom_view(void)
 {
     extern fixed_t viewx, viewy, viewz;
     extern angle_t viewangle;
     extern int sd_framesdrawn;
     extern int sd_ownsprites;
+    extern int sd_ownsounds;
+    player_t *pl = &players[consoleplayer];
+    int am = weaponinfo[pl->readyweapon].ammo;
 
     view[0] = viewx;
     view[1] = viewy;
@@ -81,7 +88,23 @@ EMSCRIPTEN_KEEPALIVE int *sharedoom_view(void)
     view[3] = (int) viewangle;
     view[4] = sd_framesdrawn;
     view[5] = sd_ownsprites;
+    view[6] = sd_drawnpsp[0];
+    view[7] = sd_drawnpsp[1];
+    view[8] = sd_ownsounds;
+    view[9] = am < NUMAMMO ? pl->ammo[am] : -1;
     return view;
+}
+
+// Draw (and play) this page's own shots ahead of the host online (sd_online.c); the old
+// setting back. -1: only ask.
+EMSCRIPTEN_KEEPALIVE int sharedoom_fireahead(int on)
+{
+    extern int sd_fireahead;
+    int was = sd_fireahead;
+
+    if (on >= 0)
+        sd_fireahead = on;
+    return was;
 }
 
 // Leave the netgame without waiting (Quit Game in the shell): the server and

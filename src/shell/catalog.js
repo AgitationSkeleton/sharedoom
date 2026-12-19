@@ -5,6 +5,8 @@
 // (a room's game.episode, docs/ROUND2.md).
 
 import { isSkirmish, skirmishRules, rulesArgs } from './rules.js';
+import { ML_EPISODES } from '../wads/mldata.js';
+import { NERVE_EPISODE as NERVE } from '../wads/nerve.js';
 
 // LIMEWAR by Vio: a deathmatch set for Doom 2, its own game in the list,
 // played on a Doom 2 IWAD (Freedoom: Phase 2 or FreeDM here). Order is
@@ -76,7 +78,9 @@ export const COMMERCIAL_IWADS = [
   { id: 'doom', file: null, commercial: true, title: 'Doom', theme: 'doom', format: 'ExMy',
     episodes: exmy('doom', ['Knee-Deep in the Dead', 'The Shores of Hell', 'Inferno', 'Thy Flesh Consumed']) },
   { id: 'doom2', file: null, commercial: true, title: 'Doom II', theme: 'doom', format: 'MAPxx',
-    episodes: [{ id: 'doom2', title: 'Hell on Earth', map: 1 }, LIMEWAR] },
+    // (the Master Levels' orders: rooms only, for a host who has them; src/wads/masterlevels.js)
+    // (No Rest for the Living: rooms only, for a host who has nerve.wad; Singleplayer's comes from library.js iwadGame)
+    episodes: [{ id: 'doom2', title: 'Hell on Earth', map: 1 }, NERVE, LIMEWAR, ...ML_EPISODES] },
   { id: 'plutonia', file: null, commercial: true, title: 'The Plutonia Experiment', short: 'Plutonia', theme: 'doom', format: 'MAPxx',
     episodes: [{ id: 'plutonia', title: 'The Plutonia Experiment', map: 1 }] },
   { id: 'tnt', file: null, commercial: true, title: 'TNT: Evilution', short: 'TNT', theme: 'doom', format: 'MAPxx',
@@ -107,11 +111,19 @@ export const isCommercialMode = (iwad) => iwad.format === 'MAPxx' && iwad.id !==
 export function mapsOf(iwad, ep) {
   const two = (n) => String(n).padStart(2, '0');
   if (ep.maps) return ep.maps.map(([n, title]) => ({ map: n, episode: 0, lump: 'MAP' + two(n), label: `MAP${two(n)} ${title}`, name: title }));
+  // (the Xbox levels, src/wad/xbox.js: E1M10 Sewers in Knee-Deep in the Dead, MAP33 Betray in Doom II)
+  const game = iwad.game || iwad.id;
   if (iwad.format === 'ExMy') {
-    return Array.from({ length: 9 }, (_, i) => ({ map: i + 1, episode: ep.episode || 1, lump: `E${ep.episode || 1}M${i + 1}`,
+    const out = Array.from({ length: 9 }, (_, i) => ({ map: i + 1, episode: ep.episode || 1, lump: `E${ep.episode || 1}M${i + 1}`,
       label: `E${ep.episode || 1}M${i + 1}` + (ep.names?.[i] ? ' ' + ep.names[i] : ''), name: ep.names?.[i] || null }));
+    if ((game === 'doom' || game === 'doom1') && (ep.episode || 1) === 1 && !ep.files?.length) {
+      out.push({ map: 10, episode: 1, lump: 'E1M10', label: 'E1M10 Sewers', name: 'Sewers' });
+    }
+    return out;
   }
-  return Array.from({ length: 32 }, (_, i) => ({ map: i + 1, episode: 0, lump: 'MAP' + two(i + 1), label: 'MAP' + two(i + 1) }));
+  const out = Array.from({ length: 32 }, (_, i) => ({ map: i + 1, episode: 0, lump: 'MAP' + two(i + 1), label: 'MAP' + two(i + 1) }));
+  if (game === 'doom2' && !ep.files?.length) out.push({ map: 33, episode: 0, lump: 'MAP33', label: 'MAP33 Betray', name: 'Betray' });
+  return out;
 }
 
 

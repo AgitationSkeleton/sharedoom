@@ -112,9 +112,10 @@ function iwadFromLumps(w, name, lv) {
 
 /**
  * Identify and validate a file. Returns
- *   { kind: 'iwad'|'pwad', game, sha1, md5?, release?, bytes, name, maps, format, warnings: [] }
+ *   { kind: 'iwad'|'pwad', game, sha1, md5?, release?, bytes, name, maps, format, warnings: [], known? }
  * where game is an IWAD_KINDS id (for a PWAD: the IWAD it is meant for) and
- * bytes may differ from the input (a .deh is wrapped in a PWAD).
+ * bytes may differ from the input (a .deh is wrapped in a PWAD). known: a catalog id for a PWAD
+ * recognized by its lumps whatever the release ('sigil', 'sigil2'), else null.
  */
 export async function identify(bytes, fileName = '') {
   const lower = fileName.toLowerCase();
@@ -128,6 +129,16 @@ export async function identify(bytes, fileName = '') {
   const lv = levels(w);
   const hash = await sha1(bytes);
   const warnings = [];
+
+  // (old one-level releases now and then say IWAD in their header: id's own idmap01.wad. Levels and
+  // no palette: a PWAD in all but name. The engine is given a copy that says PWAD; the SHA-1 stays
+  // the file's own, so the catalog still knows it.)
+  if (w.kind === 'IWAD' && !w.has('PLAYPAL') && lv.maps.length) {
+    bytes = bytes.slice();
+    bytes.set([0x50], 0);                      // 'IWAD' -> 'PWAD'
+    w = new Wad(bytes, fileName);
+    warnings.push('Its header says IWAD, but it holds levels only: it is played as a PWAD.');
+  }
 
   if (w.kind === 'IWAD') {
     const sum = md5(bytes);
@@ -153,8 +164,23 @@ export async function identify(bytes, fileName = '') {
   let game = mapxx.length >= exmy.length ? 'doom2' : 'doom';
   if (!lv.maps.length) game = null;            // graphics, sounds or a DEHACKED patch: any IWAD
   if (/chex/i.test(lower) && exmy.length && !mapxx.length) game = 'chex';    // Chex Quest 2 is a PWAD for chex.wad
+  // The engine plays MUS and MIDI music only (OPL or the SoundFont synth): an MP3 or OGG track is silent.
+  const songs = w.lumps.filter((l) => /^D_/.test(l.name) && l.size >= 4);
+  const odd = songs.filter((l) => !/^(MUS\x1a|MThd)/.test(latin1.decode(w.bytes.subarray(l.pos, l.pos + 4))));
+  if (odd.length) warnings.push(`${odd.length === songs.length ? 'Its' : `${odd.length} of its`} music tracks are not MIDI or MUS (MP3, OGG...): they play silent.`);
+  // SIGIL and SIGIL II by their lumps (Romero's releases, or the 2024 re-release's sigil.wad / sigil2.wad)
+  const only = (e) => exmy.length && !mapxx.length && exmy.every((m) => m.startsWith(`E${e}M`));
+  // No Rest for the Living (Doom 3: BFG Edition's nerve.wad, or the 2024 re-release's): MAP01-09 with
+  // their nine level-name pictures. Retail: never sent to another player (library.js)
+  const nrftl = mapxx.length === 9 && !exmy.length && [...mapxx].sort().every((m, i) => m === 'MAP0' + (i + 1))
+    && w.has('CWILV08') && !w.has('CWILV09');
+  const known = only(5) && w.has('M_EPI5') ? 'sigil' : only(6) && w.has('M_EPI6') ? 'sigil2' : nrftl ? 'nerve' : null;
+  if (known === 'nerve') {                   // (Crispy plays it as its own expansion: its UMAPINFO isn't needed)
+    const i = warnings.findIndex((t) => /MAPINFO is not read/.test(t));
+    if (i >= 0) warnings.splice(i, 1);
+  }
   return { kind: 'pwad', game, sha1: hash, bytes, name: cleanFileName(fileName, 'PWAD.WAD'), maps: lv.maps,
-    format: game ? IWAD_KINDS[game].format : null, warnings, deathmatch: false };
+    format: game ? IWAD_KINDS[game].format : null, warnings, deathmatch: false, known };
 }
 
 async function identifyDeh(bytes, fileName) {

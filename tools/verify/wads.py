@@ -9,7 +9,7 @@ Checks, in headless Chromium against a local server (wrangler dev):
   Heretic and Hexen IWADs refused; no real commercial WAD is used or fetched;
 - PWAD checks: UDMF, Hexen-format, ZDoom-only and compressed-node PWADs refused with a
   reason; a plain PWAD and a .deh patch accepted;
-- the WADs tab: curated cards in a grid (DWANGO 5 first); Upload WAD under My WADs with the bundled
+- the WADs tab: curated cards in a grid (the pinned ones first: Back to Saturn X, then DWANGO 5); Upload WAD under My WADs with the bundled
   LIMEWAR PWAD (an upload, with Delete, not a subscription);
 - the idgames grid on a mocked index (route interception): every sort order, game and type filters,
   search, infinite scroll, arrow keys across the grid, the detail page with the full text file;
@@ -397,10 +397,13 @@ def run(browser, a):
     }}""")
     ok(deh['kind'] == 'pwad' and deh['deh'] and deh['head'] == 'PWAD', f'.deh accepted as a DEHACKED PWAD ({deh})')
 
-    # -- the WADs tab: curated cards in a grid (DWANGO 5 first), Upload WAD under My WADs
+    # -- the WADs tab: curated cards in a grid (pinned first, then DWANGO 5), Upload WAD under My WADs
     open_tab(page)
     keys = page.evaluate(CARDS)
-    ok(keys[:1] == ['c:dwango5'] and len(keys) == 12 and all(k.startswith('c:') for k in keys), f'WADs tab: 12 curated cards, DWANGO 5 first ({keys[:3]}...)')
+    listed = [e for e in json.load(open(os.path.join(ROOT, 'src', 'wads', 'catalog.json'), encoding='utf-8'))['entries'] if not e.get('helper')]
+    n = len(listed)
+    want = ['c:' + e['id'] for e in listed if e.get('pinned')] + ['c:dwango5']
+    ok(keys[:len(want)] == want and len(keys) == n and all(k.startswith('c:') for k in keys), f'WADs tab: {n} curated cards, pinned then DWANGO 5 first ({keys[:3]}...)')
     ok(columns(page) >= 2, f'WADs tab: the cards form a grid ({columns(page)} columns at 900px)')
     page.click('#menu .wtab[data-tab="mine"]')
     page.wait_for_timeout(300)

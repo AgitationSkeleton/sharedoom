@@ -5,6 +5,12 @@ import { IWADS, PWADS, iwadInfo, episodeById, mapsOf, isCommercialMode } from '.
 import { makeRules, rulesArgs, RULE_DEFAULTS } from '../rules.js';
 import { wadBytes } from '../../storage/wads.js';
 import { settings } from '../settings.js';
+import { catalog, library, nerveRef } from '../../wads/library.js';
+import { ML_REF, mlAvailable } from '../../wads/masterlevels.js';
+import { ML_SHA1 } from '../../wads/mldata.js';
+
+// The host's own PWADs in a game: not the episode's (bundled LIMEWAR, the Master Levels' stand-in ref)
+const ownWad = (w) => !w.episode && w.sha1 !== ML_SHA1;
 
 export const MODES = [['coop', 'Co-op'], ['dm', 'Deathmatch'], ['altdeath', 'AltDeath'], ['tdm', 'Team DM'], ['ctf', 'CTF']];
 export const MODE_NAME = Object.fromEntries(MODES);
@@ -23,11 +29,67 @@ function bundledRef(ep, file) {
   return { sha1: null, name: file.toUpperCase(), size: 0, title: ep.title, author: ep.author || '', source: 'catalog', catalogId: ep.id, bundled: file, episode: true };
 }
 
+// ---- levels a room's WADs add: SIGIL's episode 5, SIGIL II's episode 6 ---------------------------
+//
+// An ExMy game's maps are its episode's E?M1-9 (map 1-9). A WAD with levels in an episode the IWAD
+// does not have adds them as maps e*10+m (51 = E5M1): the engine warps there (online/session.js
+// netArgs). Only on an IWAD that runs episodes 5 and 6: Freedoom: Phase 1, or The Ultimate Doom.
+
+const lateEpisodes = (g) => g.iwad === 'freedoom1'
+  || (g.iwad === 'doom' && (!g.iwadSha1 || !library.entry(g.iwadSha1) || library.entry(g.iwadSha1).maps.includes('E4M1')));
+
+/** The maps a room's WADs add beyond its IWAD's episodes, as mapsOf entries ({ map: e*10+m, ... }). */
+export function extraMaps(g) {
+  const iwad = iwadInfo(g?.iwad);
+  if (!iwad || iwad.format !== 'ExMy' || !lateEpisodes(g)) return [];
+  const own = new Set(iwad.episodes.map((e) => e.episode).filter(Boolean));
+  const out = new Map();
+  for (const w of g.wads || []) {
+    const cat = w.catalogId && catalog.get(w.catalogId);
+    const list = cat?.maps || (library.entry(w.sha1)?.maps || []).filter((n) => /^E\dM\d$/.test(n)).map((n) => [Number(n[1]) * 10 + Number(n[3]), null]);
+    for (const [n, title] of list) {
+      const e = Math.floor(n / 10), m = n % 10;
+      if (e < 1 || m < 1 || own.has(e) || out.has(n)) continue;
+      out.set(n, { map: n, episode: e, lump: `E${e}M${m}`, label: `E${e}M${m}` + (title ? ' ' + title : ''), name: title || null });
+    }
+  }
+  return [...out.values()].sort((a, b) => a.map - b.map);
+}
+
+/** Every map a room's game can start on: its episode's, then the ones its WADs add. */
+function allMaps(g) {
+  const iwad = iwadInfo(g.iwad);
+  return iwad ? [...mapsOf(iwad, episodeById(iwad, g.episode)), ...extraMaps(g)] : [];
+}
+
+/** A catalog-style map number (ExMy e*10+m, else MAPxx's): catalog.maps titles, previews. */
+export function mapNumber(g) {
+  const iwad = iwadInfo(g?.iwad);
+  if (!iwad || iwad.format !== 'ExMy' || g.map > 9) return g?.map;
+  return (episodeById(iwad, g.episode).episode || 1) * 10 + g.map;
+}
+
+/** The game with one more WAD; one that adds an episode (SIGIL) takes the room to its first map. */
+export function withWad(g, ref) {
+  if ((g.wads || []).some((w) => w.sha1 === ref.sha1)) return g;
+  const out = { ...g, wads: [...(g.wads || []), ref] };
+  const had = new Set(extraMaps(g).map((m) => m.map));
+  const first = extraMaps(out).find((m) => !had.has(m.map));
+  return first ? withMap(out, first.map) : out;
+}
+
+/** The game without a WAD (back to the episode's first map if the map was the WAD's). */
+export function withoutWad(g, sha1) {
+  const out = { ...g, wads: (g.wads || []).filter((w) => w.sha1 !== sha1) };
+  return allMaps(out).some((m) => m.map === out.map) ? out : withMap(out, 1);
+}
+
 /** The game a new room starts with (or a saved draft, cleaned up). */
 export function makeGame(d = {}) {
   const iwad = iwadInfo(d.iwad) || iwadInfo('freedoom2');
   const ep = episodeById(iwad, d.episode);
-  const maps = mapsOf(iwad, ep);
+  const extra = (d.wads || []).filter(ownWad);
+  const maps = [...mapsOf(iwad, ep), ...extraMaps({ iwad: iwad.id, iwadSha1: d.iwadSha1, wads: extra })];
   const map = maps.find((m) => m.map === d.map) || maps[0];
   const g = {
     iwad: iwad.id, iwadSha1: iwad.commercial ? d.iwadSha1 || null : null, commercial: !!iwad.commercial,
@@ -36,7 +98,10 @@ export function makeGame(d = {}) {
     skill: Number.isInteger(d.skill) && d.skill >= 0 && d.skill < 5 ? d.skill : 2,
     monsters: typeof d.monsters === 'boolean' ? d.monsters : !isDeathmatchSet(iwad, ep),
     rules: pickRules({ ...(d.rules || {}), mapset: d.rules?.mapset || ep.mapset || [] }),
-    wads: [...(ep.files || []).map((f) => bundledRef(ep, f)), ...(d.wads || []).filter((w) => !w.episode)],
+    // (the Master Levels: a stand-in ref, so the room checks that everyone has them; never sent)
+    // (No Rest for the Living: the host's own copy by its SHA-1; never sent: members need the same release)
+    wads: [...(ep.files || []).map((f) => bundledRef(ep, f)), ...(ep.ml ? [{ ...ML_REF }] : []), ...(ep.nerve && nerveRef() ? [nerveRef()] : []),
+      ...(d.wads || []).filter(ownWad)],
     overlay: !!d.overlay, music: d.music || 'freedoom',
   };
   return g;
@@ -44,19 +109,18 @@ export function makeGame(d = {}) {
 
 /** Another IWAD: its first episode and map, the mode that suits it. */
 export function withIwad(g, iwadId, sha1 = null) {
-  const extra = (g.wads || []).filter((w) => !w.episode);
+  const extra = (g.wads || []).filter(ownWad);
   return makeGame({ ...g, iwad: iwadId, iwadSha1: sha1, episode: null, map: null, mode: null, monsters: null, rules: { ...g.rules, mapset: null }, wads: extra });
 }
 
 /** Another episode of the same IWAD (its own PWAD and map rotation come with it). */
 export function withEpisode(g, epId) {
-  const extra = (g.wads || []).filter((w) => !w.episode);
+  const extra = (g.wads || []).filter(ownWad);
   return makeGame({ ...g, episode: epId, map: null, mode: null, monsters: null, rules: { ...g.rules, mapset: null }, wads: extra });
 }
 
 export function withMap(g, map) {
-  const iwad = iwadInfo(g.iwad);
-  const m = mapsOf(iwad, episodeById(iwad, g.episode)).find((x) => x.map === map);
+  const m = allMaps(g).find((x) => x.map === map);
   return m ? { ...g, map: m.map, mapName: m.label.slice(0, 48) } : g;
 }
 
@@ -125,19 +189,21 @@ export const iwadValue = (g) => (g ? (g.iwadSha1 ? `${g.iwad}:${g.iwadSha1}` : g
 export function episodeOptions(g) {
   const iwad = iwadInfo(g.iwad);
   // (Singleplayer's Deathmatch episodes are the Mode setting here)
-  const eps = iwad ? iwad.episodes.filter((e) => !/\.dm$/.test(e.id)) : [];
+  // (the Master Levels' orders only for a host who has them, or as the room's game)
+  const eps = iwad ? iwad.episodes.filter((e) => !/\.dm$/.test(e.id) && (!e.ml || e.id === g.episode || mlAvailable()) && (!e.nerve || e.id === g.episode || !!nerveRef())) : [];
   return eps.length ? eps.map((e) => [e.id, e.author ? `${e.title} by ${e.author}` : e.title]) : [[g.episode, g.episode]];
 }
 
 export function mapOptions(g) {
   const iwad = iwadInfo(g.iwad);
-  return iwad ? mapsOf(iwad, episodeById(iwad, g.episode)).map((m) => [m.map, m.label]) : [[g.map, g.mapName || String(g.map)]];
+  return iwad ? allMaps(g).map((m) => [m.map, m.label]) : [[g.map, g.mapName || String(g.map)]];
 }
 
 /** The map lump of a game (E1M1, MAP01...). */
 export function mapLump(g) {
   const iwad = iwadInfo(g.iwad);
   if (!iwad) return null;
+  if (iwad.format === 'ExMy' && g.map > 9) return `E${Math.floor(g.map / 10)}M${g.map % 10}`;
   return mapsOf(iwad, episodeById(iwad, g.episode)).find((m) => m.map === g.map)?.lump || null;
 }
 
@@ -163,7 +229,8 @@ export function netArgs(game, host, players, bots = 0) {
   const iwad = iwadInfo(game.iwad) || iwadInfo('freedoom2');
   const ep = episodeById(iwad, game.episode);
   const a = ['-sdnet', host ? 'host' : 'join', '-sdplayers', String(players), '-skill', String((game.skill ?? 2) + 1)];
-  if (iwad.format === 'ExMy') a.push('-warp', String(ep.episode || 1), String(game.map || 1));
+  if (iwad.format === 'ExMy' && game.map > 9) a.push('-warp', String(Math.floor(game.map / 10)), String(game.map % 10));
+  else if (iwad.format === 'ExMy') a.push('-warp', String(ep.episode || 1), String(game.map || 1));
   else a.push('-warp', String(game.map || 1).padStart(2, '0'));
   if (game.monsters === false) a.push('-nomonsters');
   const r = game.rules || {};

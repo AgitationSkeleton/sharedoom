@@ -1,7 +1,7 @@
 // WAD downloads for the game's pages. WAD archives send no CORS headers, so the
 // browser fetches through here. This is not an open proxy: it fetches only
 //   - curated catalog files (src/wads/catalog.json), by catalog id, from their
-//     listed idgames path or direct source;
+//     listed idgames path or direct source (e.g. SIGIL from romero.com);
 //   - idgames files under levels/doom/ and levels/doom2/ (and the catalog's
 //     helper files), from the idgames mirrors below;
 //   - idgames search results (the idgames API, else a search of a mirror's
@@ -32,7 +32,11 @@ const MIRRORS = [
 ];
 const API = 'https://www.doomworld.com/idgames/api/api.php';
 const HOSTS = new Set(['www.gamers.org', 'youfailit.net', 'ftpmirror1.infania.net', 'ftp.fu-berlin.de',
-  'www.doomworld.com', 'allfearthesentinel.com', 'static.allfearthesentinel.com']);
+  'www.doomworld.com', 'allfearthesentinel.com', 'static.allfearthesentinel.com',
+  // SIGIL and SIGIL II: Romero Games' own download links, which redirect to its Squarespace file host
+  'romero.com', 'static1.squarespace.com',
+  // the Xbox levels (Sewers, Betray): ClassicDOOM.com's xboxspec.zip, passed through, never kept
+  'classicdoom.com', 'www.classicdoom.com']);
 const UA = 'ShareDoom-server (WAD fetcher for the ShareDoom browser game)';
 const INDEX_TTL = 24 * 3600;
 // What is read into memory, at most: an idgames text file (the reply has 200,000 characters of
@@ -128,7 +132,8 @@ const fileHeaders = (env, request, type, len, name) => cors(env, request, {
 async function catalogFile(request, env, id) {
   const e = catalog.entries.find((x) => x.id === id);
   if (!e) return json(env, request, { error: 'not found', message: 'Not a catalog WAD.' }, 404);
-  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  // (cache: false: passed through, never kept: the Xbox levels' zip holds Betray, not to be redistributed)
+  const cache = typeof caches !== 'undefined' && e.cache !== false ? caches.default : null;
   const key = new Request(`https://sharedoom-cache.invalid/wads/catalog/${e.id}/${e.sha1}`);
   const hit = cache && await cache.match(key);
   if (hit) {

@@ -13,13 +13,15 @@ import { settings, update } from './settings.js';
 import { play, sfxGain } from './sound.js';
 import { Online, serverRoot, reasonText, cleanCode, CODE_RE } from '../online/net.js';
 import { library, iwadGame } from '../wads/library.js';
+import { mlAvailable, pickMlFiles } from '../wads/masterlevels.js';
+import { ML_SHA1 } from '../wads/mldata.js';
 import { NetSession } from '../online/session.js';
 import { wadsTab } from './screens-wads.js';
 import { lobbyScreen, slotsOf } from './lobby/lobby.js';
 import { findGameScreen } from './lobby/findgame.js';
 import { chocoScreens } from './screens-choco.js';
 import { assets, PLAYER_RAMPS } from './lobby/assets.js';
-import { makeGame, finishGame, describeGame, gameTitle, chatSound, netArgs, stockWads, ACCESS } from './lobby/game.js';
+import { makeGame, finishGame, describeGame, gameTitle, chatSound, netArgs, stockWads, withWad, withoutWad, ACCESS } from './lobby/game.js';
 
 export { describeGame, netArgs };
 
@@ -57,7 +59,8 @@ function saveDraft(d) {
 const libraryHave = async (game = null) => {
   const stock = await stockWads(game?.wads);
   try {
-    return { iwads: library.list({ kind: 'iwad' }).map((e) => e.sha1), wads: [...new Set([...library.list({ kind: 'pwad' }).map((e) => e.sha1), ...stock.keys()])] };
+    // (the Master Levels: the room's stand-in ref, when this device has all of them)
+    return { iwads: library.list({ kind: 'iwad' }).map((e) => e.sha1), wads: [...new Set([...library.list({ kind: 'pwad' }).map((e) => e.sha1), ...stock.keys(), ...(mlAvailable() ? [ML_SHA1] : [])])] };
   } catch (e) { return { iwads: [], wads: [...stock.keys()] }; }
 };
 
@@ -204,12 +207,21 @@ export function onlineScreens(app, S) {
     const title = need?.title || gameTitle({ iwad: need?.iwad }) || 'a game you have not added';
     const box = { status: '' };
     return {
-      title: 'Missing IWAD',
+      title: need?.ml ? 'Missing WADs' : 'Missing IWAD',
       id: 'missing-iwad',
       items: () => [
         P(`This room plays ${title}. Add your copy to join.`, 'white'),
         { type: 'gap' },
-        {
+        // the Master Levels: their 20 WADs or masterlevels.wad (retail: never sent by the room)
+        ...(need?.ml ? [{
+          type: 'action', label: 'Add WADs...', id: 'add-ml',
+          run: async () => {
+            await pickMlFiles();
+            if (!mlAvailable()) { box.status = 'Not all of the Master Levels yet: add all 20 WADs, or masterlevels.wad.'; rerender(); return; }
+            app.menu.pop();
+            ui.join(code, password);
+          },
+        }] : [{
           type: 'action', label: 'Add IWAD...', id: 'add-iwad',
           run: async () => {
             const e = await library.pickFile({ accept: 'iwad', expect: need?.iwad || null });
@@ -219,7 +231,7 @@ export function onlineScreens(app, S) {
             app.menu.pop();
             ui.join(code, password);
           },
-        },
+        }]),
         { type: 'action', label: 'Cancel', run: () => app.menu.pop() },
         ...(box.status ? [P(box.status, 'red')] : []),
       ],
@@ -319,9 +331,10 @@ export function onlineScreens(app, S) {
     openWads: () => app.menu.push(wadsTab(app.menu, {
       mode: 'lobby',
       onPick: (e) => {
-        const ref = library.ref?.(e.sha1) || { sha1: e.sha1, name: e.name, size: e.size, title: e.title, author: e.author || '', source: e.source, catalogId: e.catalogId ?? null };
+        const ref = roomRef(e);
         const g = ui.draft.game;
-        if (!g.wads.some((w) => w.sha1 === ref.sha1)) L.setGame({ ...g, wads: [...g.wads, ref] });
+        // (a WAD with an episode the IWAD lacks, e.g. SIGIL's E5, takes the room to its first map)
+        if (!g.wads.some((w) => w.sha1 === ref.sha1)) L.setGame(withWad(g, ref));
         // straight back to the lobby (the WADs screens close; the lobby's own Back is not run)
         const at = app.menu.stack.indexOf(lobby);
         if (at >= 0) {
@@ -332,17 +345,18 @@ export function onlineScreens(app, S) {
           app.menu.render();
         }
       },
-      isPicked: (e) => (ui.draft.game.wads || []).some((w) => w.sha1 === e.sha1),
-      onUnpick: (e) => L.removeWad(e.sha1),
+      isPicked: (e) => (ui.draft.game.wads || []).some((w) => w.sha1 === roomRef(e).sha1),
+      onUnpick: (e) => L.removeWad(roomRef(e).sha1),
     })),
-    removeWad: (sha1) => {
-      const g = ui.draft.game;
-      L.setGame({ ...g, wads: (g.wads || []).filter((w) => w.sha1 !== sha1) });
-    },
+    removeWad: (sha1) => L.setGame(withoutWad(ui.draft.game, sha1)),
     startProblem: () => startProblem(net.room),
   };
   const lobby = lobbyScreen(L);
   ui.lobbyScreen = lobby;
+  // A library WAD as the room lists it (SIGIL from the re-release: the catalog's own SIGIL)
+  function roomRef(e) {
+    return library.ref?.(e.sha1) || { sha1: e.sha1, name: e.name, size: e.size, title: e.title, author: e.author || '', source: e.source, catalogId: e.catalogId ?? null };
+  }
 
   let pushing = 0;
   async function pushGame() {
@@ -361,6 +375,9 @@ export function onlineScreens(app, S) {
     if (!room?.game) return 'Choose a game first.';
     const others = room.members.filter((m) => m.id !== room.host);
     if (room.members.some((m) => m.missing?.iwad)) return `Everyone needs ${gameTitle(room.game)}.`;
+    if (room.members.some((m) => m.missing?.wads?.includes(ML_SHA1))) return 'Everyone needs the Master Levels.';
+    const nv = (room.game.wads || []).find((w) => w.nerve);
+    if (nv && room.members.some((m) => m.missing?.wads?.includes(nv.sha1))) return 'Everyone needs the same No Rest for the Living (nerve.wad).';
     if (room.members.some((m) => m.missing?.wads?.length)) return 'Waiting for WAD downloads.';
     if (!others.every((m) => m.ready && m.connected !== false)) return 'Waiting for everyone to be ready.';
     return '';
@@ -466,7 +483,12 @@ export function onlineScreens(app, S) {
     if (needsCustomOk(net.room)) return;        // (not before the player accepts them)
     const wads = net.room?.game?.wads || [];
     const stock = await stockWads(wads);
-    const refs = wads.filter((w) => !stock.has(w.sha1) && !library.has(w.sha1));
+    // (never the Master Levels: retail, each player brings their own)
+    if (wads.some((w) => w.sha1 === ML_SHA1) && !mlAvailable()) ui.status = 'This room plays the Master Levels: add your copy in WADs.';
+    // (nor No Rest for the Living: the same release as the host's, the player's own)
+    const nv = wads.find((w) => w.nerve);
+    if (nv && !library.has(nv.sha1)) ui.status = 'This room plays No Rest for the Living: add your nerve.wad (the same release as the host\'s) in WADs.';
+    const refs = wads.filter((w) => !stock.has(w.sha1) && !library.has(w.sha1) && w.sha1 !== ML_SHA1 && !w.nerve);
     if (!refs.length) { await sendHave(); return; }
     ui.progress = `Getting ${refs.length} WAD${refs.length > 1 ? 's' : ''}...`;
     rerender();

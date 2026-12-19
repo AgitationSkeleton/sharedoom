@@ -34,9 +34,11 @@ import { initGhosts } from './ghosts.js';
 import { initRecords } from './records.js';
 import { buildStandins, DOOM1_GAMES, DOOM2_GAMES } from '../wad/randopool.js';
 import { Saver } from './saver.js';
-import { library, iwadGame, engineFile } from '../wads/library.js';
+import { library, iwadGame, engineFile, catalog } from '../wads/library.js';
+import { buildXboxWad, xboxLevelFor, XBOX_FILE } from '../wad/xbox.js';
 import { isAndroidApp } from '../offline/native.js';
 import { IWAD_KINDS } from '../wads/identify.js';
+import { holdOrientation } from '../input/orientation.js';
 
 const host = document.getElementById('game');
 const menuEl = document.getElementById('menu');
@@ -228,8 +230,40 @@ function viewSize() {
 const wipe = new Wipe(host);
 app.crt = initCrt(app, host);      // Options > Video > CRT filter
 
-async function run({ iwad, files = [], fileEntries = [], args = [], extraFiles = [], wadOpts = null, net = null, melt = true, standins = null }) {
+// The Xbox levels (src/wad/xbox.js): E1M10 "Sewers" for Doom 1 games, MAP33 "Betray" for Doom II,
+// from their WADs in the library (catalog helpers xbox-sewers, xbox-betray). ensureXbox starts the
+// download a game needs (tiny: ClassicDOOM.com's zip); a game waits for it only when it starts on
+// that very level, or online (every node the same), and never long: without it, it plays without.
+const XBOX_IDS = { sewers: 'xbox-sewers', betray: 'xbox-betray' };
+const gameOf = (iwad) => iwad?.game || iwad?.id;
+const xboxFetches = new Map();
+function ensureXbox(iwad, { wait = 0 } = {}) {
+  const which = xboxLevelFor(gameOf(iwad));
+  if (!which || library.find({ catalogId: XBOX_IDS[which] })) return Promise.resolve();
+  if (!xboxFetches.has(which)) {
+    xboxFetches.set(which, catalog.fetch(XBOX_IDS[which]).catch((err) => { console.warn('Xbox level', err); })
+      .finally(() => xboxFetches.delete(which)));
+  }
+  return wait ? Promise.race([xboxFetches.get(which), new Promise((r) => setTimeout(r, wait))]) : Promise.resolve();
+}
+// (the shareware is every page's: its Sewers comes down once the page has settled, when online)
+setTimeout(() => { if (navigator.onLine !== false) library.ready().then(() => ensureXbox({ id: 'doom1' })).catch(() => {}); }, 8000);
+async function xboxEntry(iwad, iwadBytes) {
+  const which = xboxLevelFor(gameOf(iwad));
+  if (!which) return null;
+  const have = library.find({ catalogId: XBOX_IDS[which] });
+  if (!have) return null;
+  try {
+    const level = await library.get(have.sha1);
+    const e2m1 = which === 'sewers' ? (await wad('freedoom1.wad')).lump('D_E2M1') : null;
+    const bytes = buildXboxWad(gameOf(iwad), iwadBytes, level, { e2m1 });
+    return bytes ? { name: XBOX_FILE, bytes } : null;
+  } catch (err) { console.warn('Xbox level', err); return null; }
+}
+
+async function run({ iwad, files = [], fileEntries = [], args = [], extraFiles = [], wadOpts = null, net = null, melt = true, standins = null, xbox = true }) {
   const ticket = ++app.starting;
+  holdOrientation(null);               // (touch splitscreen's Orientation, startLocal: the app's own way again)
   // (back to the menus: no melt of the last game frame, the tiled backdrop shows instead)
   const frozen = melt && wipe.capture(app.engine?.canvas);
   if (!melt) wipe.hide();
@@ -238,6 +272,10 @@ async function run({ iwad, files = [], fileEntries = [], args = [], extraFiles =
   // (files: bundled names, or { name, bytes } from the wads library)
   const [iwadBytes, ...fileBytes] = await Promise.all([iwadFor(iwad, wadOpts, [...files, ...fileEntries], standins), ...files.map((f) => (typeof f === 'string' ? wadBytes(f) : f.bytes))]);
   if (iwad.extra) extraFiles = [...extraFiles, ...(await iwad.extra())];   // e.g. chex.deh next to a library chex.wad
+  if (xbox) {                                        // (never on a Chocolate Doom server: its WADs only)
+    const x = await xboxEntry(iwad, iwadBytes);
+    if (x) fileEntries = [...fileEntries, x];
+  }
   extraFiles = [...extraFiles, ...(await musicFiles())];      // the DMXOPL3 bank (Options > Sound > Music synth)
   if (ticket !== app.starting) return null;          // a newer start won
   const size = viewSize();
@@ -287,6 +325,8 @@ app.startGame = async (iwad, ep, skill, opts = {}) => {
   if (standins) args.push('-sdstandins');
   app.current = { iwad, files, args, ep, standins,
     rando: args.includes('-sdrando') ? { ...opts.rando } : null, un: args.includes('-sdun') };
+  // (E1M10 / MAP33 itself: wait a little for its level; else it comes down for next time)
+  await ensureXbox(iwad, { wait: (ep.map === 10 && (ep.episode || 1) === 1) || ep.map === 33 ? 8000 : 0 });
   app.mouse = true;
   const eng = await run({ iwad, files, args, standins });
   if (!eng) return;
@@ -355,7 +395,13 @@ function viewRect(i, local) {
   const n = local.devices.length;
   let x = 0, y = 0, w = 1, h = 1;
   if (n === 2 && local.side) { x = i ? 0.5 : 0; w = 0.5; }
-  else if (n === 2) { y = (local.facing ? !i : i) ? 0.5 : 0; h = 0.5; }   // (Facing: player 2 on top)
+  else if (n === 2) {
+    // one above the other (Facing: player 2 on top). Each touch player's controls run from the
+    // views' middle to their own end of the screen: on a phone held upright the frame is a band
+    // across the middle, and the controls take the space above and below it
+    const top = local.facing ? i === 1 : i === 0, mid = fy + fh / 2;
+    return top ? { x: fx, y: 0, width: fw, height: mid } : { x: fx, y: mid, width: fw, height: H - mid };
+  }
   else if (n === 3) { h = 0.5; if (i) { y = 0.5; w = 0.5; x = i === 2 ? 0.5 : 0; } }
   else if (n === 4) { x = i & 1 ? 0.5 : 0; y = i & 2 ? 0.5 : 0; w = h = 0.5; }
   return { x: fx + x * fw, y: fy + y * fh, width: w * fw, height: h * fh };
@@ -381,6 +427,8 @@ app.startLocal = async (local) => {
   configureLocal(eng, local);
   app.gameWads = new WadStack([new Wad(await iwadFor(iwad, null, files, standins)), ...(await Promise.all(files.map(wad)))]);
   startLocalTouch(local);
+  // touch splitscreen's Orientation (screens-local.js): the device held that way where it can be
+  if (local.orient) holdOrientation(local.orient);
   pads.start(local.devices.map((d) => (d.startsWith('pad') ? Number(d.slice(3)) : null)));
   app.hadLock = false;
   if (app.mouse) askLock();
@@ -394,6 +442,7 @@ app.startNetGame = async ({ iwad, files = [], fileEntries = [], args, wadOpts, n
   app.netgame = net;
   // (stand-ins online: Freedoom 2 alone, the same on every node)
   const standins = wadOpts?.standins ? app.standinSources(iwad, { online: true })?.map((s) => s.file) || null : null;
+  await ensureXbox(iwad, { wait: 10000 });   // (every node: the same E1M10 / MAP33, as far as can be)
   const eng = await run({ iwad, files, fileEntries, args, wadOpts, net, standins });
   if (!eng) return null;
   app.records.start(eng, { iwad, files, args, local: padOwners.length > 1 }, { net: true });   // High Scores (deathmatch)
@@ -415,7 +464,7 @@ app.startChocoEngine = async ({ iwad, files = [], args, net }) => {
   app.netgame = net;
   touch.stop();
   pads.stop();
-  return run({ iwad, files, args, wadOpts: { assets: false, music: false }, net, melt: false });
+  return run({ iwad, files, args, wadOpts: { assets: false, music: false }, net, melt: false, xbox: false });
 };
 
 app.chocoStarted = async ({ iwad, files = [] }) => {
@@ -511,11 +560,14 @@ app.resume = () => {
   if (!touch.active && app.mouse !== false) askLock();
 };
 
-app.quitToTitle = () => {
+app.quitToTitle = ({ finished = false } = {}) => {
   if (app.netgame) { app.netgame.quit?.(); return; }
   stopSaver();
+  // one of the Master Levels played by itself and finished: back to their menu
+  const ml = finished && (app.current?.files || []).some((f) => /^ml-lv-/.test(f)) ? app.current.iwad : null;
   app.current = null;
   app.menu.reset(S.main());
+  if (ml) { app.menu.push(S.newGame()); app.menu.push(S.masterLevels(ml)); }
   app.restartTitle();
 };
 
@@ -540,11 +592,14 @@ app.swapAssets = async () => {
   }
   const wasPaused = app.state === 'paused';
   const { iwad, files, args, local, standins = null } = app.current;
+  app.records.swapping();                  // (High Scores: the same game goes on in the new engine)
   const next = await run(bytes
     // (its own folder, as app.startSaved: the old engine's may have been that one)
     ? { iwad, files, args: ['-savedir', LOAD_DIR, '-loadgame', String(SWAP_SLOT), ...(standins ? ['-sdstandins'] : [])], extraFiles: [{ path: `${LOAD_DIR}/doomsav${SWAP_SLOT}.dsg`, bytes }], standins }
     : { iwad, files, args, standins });   // no save (e.g. a skirmish, splitscreen): the same game from its start
   if (!next) return;
+  if (bytes) app.records.moved(next);
+  else app.records.start(next, app.current);
   if (local) configureLocal(next, local);
   if (touch.active) touch.setActive(true);     // (the new engine's touch sets: on again)
   app.gameWads = new WadStack([new Wad(await iwadFor(iwad, null, files, standins)), ...(await Promise.all(files.map(wad)))]);
@@ -565,6 +620,7 @@ app.startSaved = async (iwad, files, { slot, bytes, args, ep = null }) => {
   const eng = await run({ iwad, files, args: ['-savedir', LOAD_DIR, '-loadgame', String(slot)],
     extraFiles: [{ path: `${LOAD_DIR}/doomsav${slot}.dsg`, bytes }] });
   if (!eng) return null;
+  app.records.start(eng, app.current, { loaded: true });   // High Scores: from the level after this one
   app.gameWads = new WadStack([new Wad(await iwadFor(iwad, null, files)), ...(await Promise.all(files.map(wad)))]);
   touch.start();
   pads.start(['any']);
@@ -689,7 +745,7 @@ gm.listeners.add(() => {
 // A game that falls back to Doom's demo loop (e.g. after the last level) is over.
 // (and the engine's obituaries get the players' names)
 setInterval(() => {
-  if (app.state === 'game' && app.engine?.running && app.engine.status()[0] === 3) app.quitToTitle();
+  if (app.state === 'game' && app.engine?.running && app.engine.status()[0] === 3) app.quitToTitle({ finished: true });
   app.scoreboard.sendNames();
 }, 500);
 

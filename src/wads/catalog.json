@@ -1,7 +1,299 @@
 {
   "version": 1,
-  "about": "Curated, freely distributable PWADs that ShareDoom fetches on demand through its server (server/src/wads.js). No WAD file is stored in this repository. Each entry: the file as stored (name, sha1, size of the extracted file), its base IWAD, attribution, where it comes from, and why it may be shared. 'idgames.path' is the file's place in the idgames archive (any mirror); 'sources' are other direct addresses. 'maps' are [number, title] (titles from the WAD's text file where it gives them, else MAPxx); 'preview' is the automap thumbnail file made by tools/gen_previews.py. Entries marked freeDistribution 'dwango' are numbered DWANGO packs given away by the DWANGO service and mirrored publicly, with no explicit licence text found (included on the owner's decision).",
+  "about": "Curated, freely distributable PWADs that ShareDoom fetches on demand through its server (server/src/wads.js). No WAD file is stored in this repository. Each entry: the file as stored (name, sha1, size of the extracted file), its base IWAD, attribution, where it comes from, and why it may be shared. 'idgames.path' is the file's place in the idgames archive (any mirror); 'sources' are other direct addresses. 'maps' are [number, title] (titles from the WAD's text file where it gives them, else MAPxx); 'preview' is the automap thumbnail file made by tools/gen_previews.py. Entries marked freeDistribution 'dwango' are numbered DWANGO packs given away by the DWANGO service and mirrored publicly, with no explicit licence text found (included on the owner's decision). 'bases' lists the IWADs an entry plays on, best first (else any IWAD of its format); 'iwadMaps' are levels the IWAD must have (E4M1: The Ultimate Doom, which SIGIL's episodes 5 and 6 need). 'member' and 'zipSize' describe a direct source's zip. 'share': a host may also send the file to its room's players if the source fails. 'rerelease' is the file's name in the 2024 Doom + Doom II re-release, whose copy the library recognizes as the same game. 'cache': false: the server passes the file through and never keeps a copy (ClassicDOOM.com's xboxspec.zip holds Betray, which its author does not allow to be redistributed). 'members': the release's WADs, played as one PWAD merged in this order (src/wads/library.js mergedFile, tools/merge_wads.py: the SHA-1 and size are the merged file's). 'pinned': shown first among the curated WADs.",
   "entries": [
+    {
+      "kind": "pwad",
+      "base": "doom2",
+      "deathmatch": false,
+      "pinned": true,
+      "sources": [],
+      "share": true,
+      "year": "2012-2020",
+      "licence": "On idgames. Its authors allow further distribution of the release as it is (its text file); not as a base for modification.",
+      "text": "",
+      "mapTitles": "its DEHACKED / MAPINFO level names",
+      "id": "btsx_e1",
+      "file": "BTSX_E1.WAD",
+      "sha1": "e7c9011d89e41bdd587db6b402db3f169b8883cd",
+      "size": 51756017,
+      "members": [
+        "btsx_e1a.wad",
+        "btsx_e1b.wad"
+      ],
+      "maps": [
+        [
+          1,
+          "Back to Saturn X Radio Report"
+        ],
+        [
+          2,
+          "Postal Blowfish"
+        ],
+        [
+          3,
+          "The Room Taking Shape"
+        ],
+        [
+          4,
+          "A Good Flying Bird"
+        ],
+        [
+          5,
+          "Total Exposure"
+        ],
+        [
+          6,
+          "Mix Up The Satellite"
+        ],
+        [
+          7,
+          "Metal Mothers"
+        ],
+        [
+          8,
+          "Get Out Of My Stations I"
+        ],
+        [
+          9,
+          "Some Drilling Implied"
+        ],
+        [
+          10,
+          "A Proud And Booming Industry"
+        ],
+        [
+          11,
+          "The Colossus Crawls West"
+        ],
+        [
+          12,
+          "Underground Initiations"
+        ],
+        [
+          13,
+          "I'll Replace You With Machines"
+        ],
+        [
+          14,
+          "Big Chief Chinese Restaurant"
+        ],
+        [
+          15,
+          "Tricyclic Looper"
+        ],
+        [
+          16,
+          "Get Out Of My Stations II"
+        ],
+        [
+          17,
+          "Navigating Flood Regions"
+        ],
+        [
+          18,
+          "Cyclone Utilities (Remember Your Birthday)"
+        ],
+        [
+          19,
+          "Bingo Pool Hall Of Blood"
+        ],
+        [
+          20,
+          "U.S. Mustard Company"
+        ],
+        [
+          21,
+          "Failed Experiments and Trashed Aircraft"
+        ],
+        [
+          22,
+          "Gonna Never Have To Die"
+        ],
+        [
+          23,
+          "Get Out Of My Stations III"
+        ],
+        [
+          24,
+          "Tough Skin River"
+        ],
+        [
+          25,
+          "The Unsinkable Fats Domino"
+        ],
+        [
+          31,
+          "Optical Hopscotch"
+        ],
+        [
+          32,
+          "The Hard Way"
+        ]
+      ],
+      "title": "Back to Saturn X E1: Get Out Of My Stations",
+      "authors": [
+        "Esselfortium",
+        "the Back to Saturn X team"
+      ],
+      "page": "https://www.doomworld.com/idgames/levels/doom2/megawads/btsx_e1",
+      "idgames": {
+        "path": "levels/doom2/megawads/btsx_e1",
+        "zipSize": 18652774
+      },
+      "notes": "The first episode of Back to Saturn X (v1.1.6): 25 levels and 2 secret ones for Doom II, made for Doom2.exe. Its two WADs (btsx_e1a, btsx_e1b) are played as one.",
+      "preview": "src/wads/previews/btsx_e1.json"
+    },
+    {
+      "kind": "pwad",
+      "base": "doom2",
+      "deathmatch": false,
+      "pinned": true,
+      "sources": [],
+      "share": true,
+      "year": "2014-2020",
+      "licence": "On idgames. Its authors allow further distribution of the release as it is (its text file); not as a base for modification.",
+      "text": "",
+      "mapTitles": "its DEHACKED / MAPINFO level names",
+      "id": "btsx_e2",
+      "file": "BTSX_E2.WAD",
+      "sha1": "21c7894eb96d88c8e1019f7af567b9924d7e6c7f",
+      "size": 68328399,
+      "members": [
+        "btsx_e2a.wad",
+        "btsx_e2b.wad"
+      ],
+      "maps": [
+        [
+          1,
+          "Shadow Port"
+        ],
+        [
+          2,
+          "Underwater Explosions"
+        ],
+        [
+          3,
+          "Wings of Thorn"
+        ],
+        [
+          4,
+          "Dirty Water"
+        ],
+        [
+          5,
+          "Tower in the Fountain of Sparks I"
+        ],
+        [
+          6,
+          "Useless Inventions"
+        ],
+        [
+          7,
+          "Shrine to the Dynamic Years (Athens Time Change Riots)"
+        ],
+        [
+          8,
+          "A Blue Shadow"
+        ],
+        [
+          9,
+          "Adverse Wind"
+        ],
+        [
+          10,
+          "Eureka Signs"
+        ],
+        [
+          11,
+          "Tower in the Fountain of Sparks II"
+        ],
+        [
+          12,
+          "Demons Are Real"
+        ],
+        [
+          13,
+          "Nation Gone Dry"
+        ],
+        [
+          14,
+          "Shocker in Gloomtown"
+        ],
+        [
+          15,
+          "The Theory of Broken Circles"
+        ],
+        [
+          16,
+          "Tower in the Fountain of Sparks III"
+        ],
+        [
+          17,
+          "Steeple of Knives"
+        ],
+        [
+          18,
+          "Optional Bases Opposed"
+        ],
+        [
+          19,
+          "Unbaited Vicar of Scorched Earth"
+        ],
+        [
+          20,
+          "Speedtraps for the Bee Kingdom"
+        ],
+        [
+          21,
+          "Bulldog Skin"
+        ],
+        [
+          22,
+          "Bite"
+        ],
+        [
+          23,
+          "Tower in the Fountain of Sparks IV"
+        ],
+        [
+          24,
+          "Perhaps Now the Vultures"
+        ],
+        [
+          25,
+          "Unstable Journey"
+        ],
+        [
+          26,
+          "Beneath a Festering Moon"
+        ],
+        [
+          27,
+          "MAP27"
+        ],
+        [
+          28,
+          "MAP28"
+        ],
+        [
+          31,
+          "Fireking Says No Cheating"
+        ]
+      ],
+      "title": "Back to Saturn X E2: Tower in the Fountain of Sparks",
+      "authors": [
+        "Esselfortium",
+        "the Back to Saturn X team"
+      ],
+      "page": "https://www.doomworld.com/idgames/levels/doom2/megawads/btsx_e2",
+      "idgames": {
+        "path": "levels/doom2/megawads/btsx_e2",
+        "zipSize": 27988469
+      },
+      "notes": "The second episode of Back to Saturn X (final, 2020) for Doom II, made for Doom2.exe. Its two WADs (btsx_e2a, btsx_e2b) are played as one. (Episode 3 is still being made.)",
+      "preview": "src/wads/previews/btsx_e2.json"
+    },
     {
       "id": "dwango5",
       "file": "DWANGO5.WAD",
@@ -1484,6 +1776,669 @@
       "preview": "src/wads/previews/greenwar.json"
     },
     {
+      "id": "idmap01",
+      "file": "IDMAP01.WAD",
+      "sha1": "cd7a9c61a929eaafdefb66645e9087cdcdd54f77",
+      "size": 63821,
+      "kind": "pwad",
+      "base": "doom2",
+      "deathmatch": true,
+      "maps": [
+        [
+          1,
+          "id Map01"
+        ]
+      ],
+      "title": "id Map01",
+      "authors": [
+        "American McGee"
+      ],
+      "year": "1994",
+      "sources": [],
+      "page": "https://www.doomworld.com/idgames/idstuff/doom2/idmap01",
+      "idgames": {
+        "path": "idstuff/doom2/idmap01",
+        "member": "IDMAP01.WAD",
+        "zipSize": 22434
+      },
+      "licence": "On idgames (id Software's idstuff). \"You MAY distribute this WAD, provided you include this file, with no modifications.\"",
+      "text": "",
+      "notes": "A clean deathmatch level by American McGee of id Software, 1994. Its file says IWAD in its header; it is a one-map PWAD.",
+      "mapTitles": "its text file: id Map01",
+      "preview": "src/wads/previews/idmap01.json"
+    },
+    {
+      "id": "sigil",
+      "file": "SIGIL_V1_23.wad",
+      "sha1": "c8ae9fb652d173212809da21c87803856fa9407b",
+      "size": 4640555,
+      "kind": "pwad",
+      "base": "doom",
+      "bases": [
+        "doom",
+        "freedoom1"
+      ],
+      "iwadMaps": [
+        "E4M1"
+      ],
+      "deathmatch": false,
+      "maps": [
+        [
+          51,
+          "Baphomet's Demesne"
+        ],
+        [
+          52,
+          "Sheol"
+        ],
+        [
+          53,
+          "Cages of the Damned"
+        ],
+        [
+          54,
+          "Paths of Wretchedness"
+        ],
+        [
+          55,
+          "Abaddon's Void"
+        ],
+        [
+          56,
+          "Unspeakable Persecution"
+        ],
+        [
+          57,
+          "Nightmare Underworld"
+        ],
+        [
+          58,
+          "Halls of Perdition"
+        ],
+        [
+          59,
+          "Realm of Iblis"
+        ]
+      ],
+      "title": "SIGIL",
+      "authors": [
+        "John Romero"
+      ],
+      "year": "2019",
+      "sources": [
+        {
+          "url": "https://romero.com/s/SIGIL_V1_23-8fh4.zip",
+          "archive": "zip"
+        }
+      ],
+      "page": "https://romero.com/sigil",
+      "idgames": null,
+      "member": "SIGIL_V1_23.wad",
+      "zipSize": 3270225,
+      "licence": "Free from Romero Games. You may share it with its text file, unchanged.",
+      "text": "MIDI music by James Paddock (the free version).",
+      "notes": "Romero's fifth episode of Doom: E5M1-E5M9. Needs The Ultimate Doom or Freedoom: Phase 1.",
+      "mapTitles": "SIGIL_V1_23.txt",
+      "preview": "src/wads/previews/sigil.json",
+      "share": true,
+      "rerelease": "sigil.wad"
+    },
+    {
+      "id": "sigil2",
+      "file": "SIGIL_II_V1_0.WAD",
+      "sha1": "ad2c6e8367afbeef74e9e09b6b1e4da88c0576b4",
+      "size": 5632323,
+      "kind": "pwad",
+      "base": "doom",
+      "bases": [
+        "doom",
+        "freedoom1"
+      ],
+      "iwadMaps": [
+        "E4M1"
+      ],
+      "deathmatch": false,
+      "maps": [
+        [
+          61,
+          "Cursed Darkness"
+        ],
+        [
+          62,
+          "Violent Hatred"
+        ],
+        [
+          63,
+          "Twilight Desolation"
+        ],
+        [
+          64,
+          "Fragments of Sanity"
+        ],
+        [
+          65,
+          "Wrathful Reckoning"
+        ],
+        [
+          66,
+          "Vengeance Unleashed"
+        ],
+        [
+          67,
+          "Descent Into Terror"
+        ],
+        [
+          68,
+          "Abyss of Despair"
+        ],
+        [
+          69,
+          "Shattered Homecoming"
+        ]
+      ],
+      "title": "SIGIL II",
+      "authors": [
+        "John Romero"
+      ],
+      "year": "2023",
+      "sources": [
+        {
+          "url": "https://romero.com/s/SIGIL_II_V1_0.zip",
+          "archive": "zip"
+        }
+      ],
+      "page": "https://romero.com/sigil",
+      "idgames": null,
+      "member": "SIGIL_II_V1_0.WAD",
+      "zipSize": 2012026,
+      "licence": "Free from Romero Games. You may share it with its text file, unchanged.",
+      "text": "MIDI music by James Paddock (the free version).",
+      "notes": "Romero's sixth episode of Doom: E6M1-E6M9. Needs The Ultimate Doom or Freedoom: Phase 1.",
+      "mapTitles": "the WAD's UMAPINFO",
+      "preview": "src/wads/previews/sigil2.json",
+      "share": true,
+      "rerelease": "sigil2.wad"
+    },
+    {
+      "id": "dtwid",
+      "file": "DTWID.WAD",
+      "sha1": "ae8fa5c60b74baac9c8fdc125c995589c3d0338b",
+      "size": 5073423,
+      "kind": "pwad",
+      "base": "doom",
+      "bases": [
+        "doom",
+        "freedoom1"
+      ],
+      "deathmatch": false,
+      "maps": [
+        [
+          11,
+          "Communications Bridge"
+        ],
+        [
+          12,
+          "Military Bunker"
+        ],
+        [
+          13,
+          "Fuel Synthesis"
+        ],
+        [
+          14,
+          "Treatment Plant"
+        ],
+        [
+          15,
+          "Engineering Bay"
+        ],
+        [
+          16,
+          "Reactor Complex"
+        ],
+        [
+          17,
+          "Logic Core"
+        ],
+        [
+          18,
+          "Transport Facility"
+        ],
+        [
+          19,
+          "Excavation Site"
+        ],
+        [
+          21,
+          "Receiving Station"
+        ],
+        [
+          22,
+          "Filtration Compound"
+        ],
+        [
+          23,
+          "Rec Facility"
+        ],
+        [
+          24,
+          "Mental Ward"
+        ],
+        [
+          25,
+          "Deimos Command"
+        ],
+        [
+          26,
+          "Foundry"
+        ],
+        [
+          27,
+          "Ore Processing"
+        ],
+        [
+          28,
+          "Vault"
+        ],
+        [
+          29,
+          "Nebulous Origins"
+        ],
+        [
+          31,
+          "Abyssal Stronghold"
+        ],
+        [
+          32,
+          "City of Corpses"
+        ],
+        [
+          33,
+          "Malebolge"
+        ],
+        [
+          34,
+          "Torture Chambers"
+        ],
+        [
+          35,
+          "Chapel of Scorn"
+        ],
+        [
+          36,
+          "Depths"
+        ],
+        [
+          37,
+          "Inner Sanctum"
+        ],
+        [
+          38,
+          "Core"
+        ],
+        [
+          39,
+          "Lake of Fire"
+        ]
+      ],
+      "title": "Doom the Way id Did",
+      "short": "DTWID",
+      "authors": [
+        "Hellbent",
+        "Xaser",
+        "ellmo",
+        "Esselfortium",
+        "Hobomaster",
+        "and others"
+      ],
+      "year": "2011",
+      "sources": [],
+      "page": "https://www.doomworld.com/idgames/levels/doom/megawads/dtwid",
+      "idgames": {
+        "path": "levels/doom/megawads/dtwid",
+        "member": "DTWID.wad",
+        "zipSize": 2005606
+      },
+      "licence": "On idgames. You may share it with its text file, unchanged.",
+      "text": "Version 1.1a.",
+      "notes": "27 new maps for Doom's first three episodes, made the way id did. Single player, co-op and deathmatch.",
+      "mapTitles": "DTWID.txt",
+      "preview": "src/wads/previews/dtwid.json"
+    },
+    {
+      "id": "d2twid",
+      "file": "D2TWID.WAD",
+      "sha1": "b1114af574b5fcb965bbd63a76a6bdc0af45c09e",
+      "size": 6753456,
+      "kind": "pwad",
+      "base": "doom2",
+      "bases": [
+        "doom2",
+        "freedoom2"
+      ],
+      "deathmatch": false,
+      "maps": [
+        [
+          1,
+          "Loading Bay"
+        ],
+        [
+          2,
+          "The Compound"
+        ],
+        [
+          3,
+          "Water Main"
+        ],
+        [
+          4,
+          "The Siltyards"
+        ],
+        [
+          5,
+          "The Boiler"
+        ],
+        [
+          6,
+          "The Gorge"
+        ],
+        [
+          7,
+          "Counterpoint"
+        ],
+        [
+          8,
+          "Quarantine"
+        ],
+        [
+          9,
+          "The Gambit"
+        ],
+        [
+          10,
+          "Reservoirs"
+        ],
+        [
+          11,
+          "The Garrison"
+        ],
+        [
+          12,
+          "The Shipyard"
+        ],
+        [
+          13,
+          "The Wharf"
+        ],
+        [
+          14,
+          "Flooded Library"
+        ],
+        [
+          15,
+          "The Causeway"
+        ],
+        [
+          16,
+          "Cul-de-sac"
+        ],
+        [
+          17,
+          "The Precinct"
+        ],
+        [
+          18,
+          "The Sanctum"
+        ],
+        [
+          19,
+          "Bedlam"
+        ],
+        [
+          20,
+          "Leap of Faith"
+        ],
+        [
+          21,
+          "Passage to Exile"
+        ],
+        [
+          22,
+          "Borderlands"
+        ],
+        [
+          23,
+          "The Crucible"
+        ],
+        [
+          24,
+          "Crushed Spirits"
+        ],
+        [
+          25,
+          "Dead Sea"
+        ],
+        [
+          26,
+          "Damned Strait!"
+        ],
+        [
+          27,
+          "The Bloodwash"
+        ],
+        [
+          28,
+          "Abyss"
+        ],
+        [
+          29,
+          "The Mortal Coil"
+        ],
+        [
+          30,
+          "Hell on Earth"
+        ],
+        [
+          31,
+          "Vorticon"
+        ],
+        [
+          32,
+          "Well of Wishes"
+        ],
+        [
+          33,
+          "MAP33"
+        ]
+      ],
+      "title": "Doom 2 the Way id Did",
+      "short": "D2TWID",
+      "authors": [
+        "Alfonzo",
+        "Xaser",
+        "Esselfortium",
+        "Tarnsman",
+        "and others"
+      ],
+      "year": "2013",
+      "sources": [],
+      "page": "https://www.doomworld.com/idgames/levels/doom2/megawads/d2twid",
+      "idgames": {
+        "path": "levels/doom2/megawads/d2twid",
+        "member": "D2TWID.wad",
+        "zipSize": 1964344
+      },
+      "licence": "On idgames. You may share it with its text file, unchanged.",
+      "text": "Version 1.0.",
+      "notes": "32 maps for Doom II, made the way id did. Single player, co-op and deathmatch.",
+      "mapTitles": "D2TWID.txt",
+      "preview": "src/wads/previews/d2twid.json"
+    },
+    {
+      "id": "pl2",
+      "file": "PL2.WAD",
+      "sha1": "4ef41ba4b3c0d39d79fc592b2b258765bca36657",
+      "size": 18131932,
+      "kind": "pwad",
+      "base": "plutonia",
+      "bases": [
+        "plutonia",
+        "freedoom2"
+      ],
+      "deathmatch": false,
+      "maps": [
+        [
+          1,
+          "Comeback"
+        ],
+        [
+          2,
+          "Jungle Spirits"
+        ],
+        [
+          3,
+          "Skull Island"
+        ],
+        [
+          4,
+          "Filth"
+        ],
+        [
+          5,
+          "Flooded Chapel"
+        ],
+        [
+          6,
+          "Collider Complex"
+        ],
+        [
+          7,
+          "Enemy Caught"
+        ],
+        [
+          8,
+          "Harmany"
+        ],
+        [
+          9,
+          "Wormhole Zone"
+        ],
+        [
+          10,
+          "Cosmodrome"
+        ],
+        [
+          11,
+          "Arch-Violence"
+        ],
+        [
+          12,
+          "Imprisoned"
+        ],
+        [
+          13,
+          "Hard Facility"
+        ],
+        [
+          14,
+          "Charon Eclipse"
+        ],
+        [
+          15,
+          "Where Hate Runs Red"
+        ],
+        [
+          16,
+          "Predatorium"
+        ],
+        [
+          17,
+          "Nuclear Horror"
+        ],
+        [
+          18,
+          "Buckets of Blood"
+        ],
+        [
+          19,
+          "Hecknology"
+        ],
+        [
+          20,
+          "Lurking Fear"
+        ],
+        [
+          21,
+          "Assassin"
+        ],
+        [
+          22,
+          "Locus Perditus"
+        ],
+        [
+          23,
+          "Aztecorum"
+        ],
+        [
+          24,
+          "Outpost of the Evil Dead"
+        ],
+        [
+          25,
+          "Black Ice"
+        ],
+        [
+          26,
+          "Plutopia"
+        ],
+        [
+          27,
+          "Red Hot"
+        ],
+        [
+          28,
+          "The Bloodwall"
+        ],
+        [
+          29,
+          "Ticket to Eternity"
+        ],
+        [
+          30,
+          "The Gatewatcher"
+        ],
+        [
+          31,
+          "Cybernation"
+        ],
+        [
+          32,
+          "Go 4 it"
+        ],
+        [
+          33,
+          "MAP33"
+        ]
+      ],
+      "title": "Plutonia 2",
+      "authors": [
+        "Plutonia 2 team"
+      ],
+      "year": "2008",
+      "sources": [],
+      "page": "https://www.doomworld.com/idgames/levels/doom2/megawads/pl2",
+      "idgames": {
+        "path": "levels/doom2/megawads/pl2",
+        "member": "PL2.WAD",
+        "zipSize": 5375859
+      },
+      "licence": "On idgames. You may share it with its text file, unchanged.",
+      "text": "Version 1.0.",
+      "notes": "The sequel to Final Doom's Plutonia: 32 maps. Made for plutonia.wad (Doom II lacks its textures); runs on Freedoom: Phase 2 too.",
+      "mapTitles": "PL2INFO.TXT",
+      "preview": "src/wads/previews/pl2.json"
+    },
+    {
       "id": "chexdeh",
       "file": "CHEX.DEH",
       "sha1": "08cb5b52ba35c0ead5ab114aa8270116b7ae69f5",
@@ -1506,6 +2461,65 @@
       "licence": "Free to use (its author claims no copyright).",
       "text": "",
       "notes": "Used automatically with your chex.wad."
+    },
+    {
+      "kind": "pwad",
+      "helper": true,
+      "year": "1994",
+      "sources": [
+        {
+          "url": "https://classicdoom.com/xboxspec.zip",
+          "archive": "zip"
+        }
+      ],
+      "page": "https://classicdoom.com/xboxspec.htm",
+      "idgames": null,
+      "zipSize": 191536,
+      "share": true,
+      "text": "",
+      "id": "xbox-sewers",
+      "file": "SEWERS.WAD",
+      "sha1": "48fbdcbd8b42ca0dab6aa9e71cd8246c5c1941b9",
+      "size": 146841,
+      "base": "doom",
+      "member": "SEWERS.WAD",
+      "title": "Sewers (Xbox Doom E1M10)",
+      "authors": [
+        "David Calvin",
+        "David Blanshine"
+      ],
+      "licence": "Free with its text file (\"You MAY distribute this WAD, provided you include this file, with no modifications\"); ClassicDOOM.com's corrected edition.",
+      "notes": "The Xbox Ultimate Doom's hidden E1M10, as its authors corrected it. ShareDoom puts it in E1M10 of Knee-Deep in the Dead (src/wad/xbox.js).",
+      "cache": false
+    },
+    {
+      "kind": "pwad",
+      "helper": true,
+      "year": "1994",
+      "sources": [
+        {
+          "url": "https://classicdoom.com/xboxspec.zip",
+          "archive": "zip"
+        }
+      ],
+      "page": "https://classicdoom.com/xboxspec.htm",
+      "idgames": null,
+      "zipSize": 191536,
+      "share": false,
+      "text": "",
+      "id": "xbox-betray",
+      "file": "BETRAY.WAD",
+      "sha1": "88fb71545e764d6bc972c8b612222a6834cd8975",
+      "size": 77007,
+      "base": "doom2",
+      "member": "BETRAY.WAD",
+      "title": "Betray (Xbox Doom II MAP33)",
+      "authors": [
+        "Michael Bukowski"
+      ],
+      "licence": "Its text file: \"You MAY not distribute this WAD file in any format.\" So ShareDoom never sends it from one player to another: each player's copy comes from ClassicDOOM.com's own xboxspec.zip, passed through the server on request.",
+      "notes": "The Xbox Doom II's hidden MAP33, as its author corrected it. ShareDoom puts it in MAP33 of Doom II (src/wad/xbox.js).",
+      "cache": false
     }
   ],
   "excluded": [

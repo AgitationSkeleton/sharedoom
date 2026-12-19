@@ -12,7 +12,7 @@
 // API (docs/ROUND2.md): library.list/has/get/addFile/pickFile/ensure/remove/
 // dropTemporary, catalog.list/fetch, idgames.search/fetch, IWAD_KINDS.
 
-import { identify, IWAD_KINDS, basesFor } from './identify.js';
+import { identify, IWAD_KINDS, basesFor as formatBases } from './identify.js';
 import { sha1 } from './sha1.js';
 import { isZip, unpack } from './zip.js';
 import { registerWad, wad as bundledWad } from '../storage/wads.js';
@@ -20,8 +20,19 @@ import { Wad } from '../wad/wad.js';
 import { previewFromWad, unpack as unpackPreview } from './preview.js';
 import { fileUrl } from '../offline/files.js';
 import { serverRoot } from '../online/net.js';
+import { isRetailMl } from './mldata.js';
+import { NERVE_EPISODE } from './nerve.js';
 
-export { IWAD_KINDS, basesFor };
+export { IWAD_KINDS };
+
+/** The catalog entry a stored file is, or is another release of (SIGIL from the re-release), or null. */
+const catalogOf = (entry) => (entry && ((entry.catalogId && catalog.get(entry.catalogId)) || (entry.alt && catalog.get(entry.alt)))) || null;
+
+/** The IWADs a PWAD can be played on, best first: a catalog entry's own list, else by its levels' format. */
+export const basesFor = (entry) => catalogOf(entry)?.bases || formatBases(entry);
+
+/** Levels the IWAD must have for a PWAD (SIGIL's episodes 5 and 6: E4M1, i.e. The Ultimate Doom). */
+export const iwadNeeds = (entry) => catalogOf(entry)?.iwadMaps || [];
 
 const DB_NAME = 'sharedoom-wads';
 const TAB = Math.random().toString(36).slice(2, 10);       // this tab, for its temporary files
@@ -88,6 +99,7 @@ const view = (m) => ({
   source: m.source, catalogId: m.catalogId || null, commercial: !!m.commercial, temporary: !!m.temporary,
   maps: m.maps || [], format: m.format || null, warnings: m.warnings || [], release: m.release || null,
   deathmatch: !!m.deathmatch, texts: m.texts || [], idgames: m.idgames || null, added: m.added, deh: !!m.deh,
+  alt: m.alt || null,
 });
 
 function beat() { try { localStorage.setItem(BEAT_KEY + TAB, String(Date.now())); } catch { /* private mode */ } }
@@ -123,8 +135,22 @@ async function removeStored(hash) {
 
 const userError = (reason, text) => Object.assign(new Error(text), { reason, text });
 
+// PWADs the library knows by their lumps (identify.js `known`), whoever made the copy: SIGIL and
+// SIGIL II, also as the 2024 re-release's sigil.wad and sigil2.wad.
+const KNOWN = { sigil: { title: 'SIGIL', author: 'John Romero' }, sigil2: { title: 'SIGIL II', author: 'John Romero' },
+  nerve: { title: 'No Rest for the Living', author: 'Nerve Software', retail: true } };
+/** No Rest for the Living (retail: every player brings their own, as the Master Levels). */
+export const isNerve = (m) => !!m && m.kind === 'pwad' && m.alt === 'nerve';
+/** This device's No Rest for the Living, as a room's WAD ref (retail: never sent; members bring the same release). */
+export function nerveRef() {
+  const m = [...metas.values()].find(isNerve);
+  return m ? { sha1: m.sha1, name: 'nerve.wad', size: m.size, title: 'No Rest for the Living', author: 'Nerve Software', episode: true, retail: true, nerve: true } : null;
+}
+
 async function store(info, extra) {
   const old = metas.get(info.sha1);
+  const known = info.kind === 'pwad' && KNOWN[info.known];
+  if (known && !extra.title && !old?.title) extra = { ...extra, title: known.title, author: extra.author ?? known.author };
   const meta = {
     sha1: info.sha1, name: info.name, kind: info.kind, game: info.game,
     title: extra.title || old?.title || titleFromName(info.name, info),
@@ -135,6 +161,7 @@ async function store(info, extra) {
     deathmatch: !!(extra.deathmatch ?? old?.deathmatch), texts: extra.texts || old?.texts || [],
     idgames: extra.idgames || old?.idgames || null, deh: !!info.deh, added: old?.added || Date.now(),
     temporary: false, tab: null, subscribed: !!(extra.subscribed || old?.subscribed),
+    alt: (known && info.known) || old?.alt || null,
   };
   if (old) {
     // a file already kept for good stays for good; a temporary one stays temporary only if asked again
@@ -183,6 +210,7 @@ export const library = {
     await readyP;
     const m = metas.get(hash);
     if (!m || m.commercial || (m.kind !== 'pwad' && m.kind !== 'deh')) return null;
+    if (isRetailMl(m) || isNerve(m)) return null;       // (the Master Levels and No Rest for the Living are retail: every player brings their own)
     return library.get(hash);
   },
   entry: (hash) => (metas.has(hash) ? view(metas.get(hash)) : null),
@@ -272,9 +300,13 @@ export const library = {
       const have = metas.get(ref.sha1);
       if (have && !(have.temporary && ref.source === 'catalog')) continue;
       const cat = ref.catalogId && catalog.get(ref.catalogId);
+      // (a catalog file free to pass on, e.g. SIGIL: from the host when its source fails)
+      const fromHost = !!(cat?.share && fromPeer && ref.sha1 === cat.sha1);
       if (ref.source === 'catalog' && cat) {
-        await catalog.fetch(cat.id, { onProgress: (r, t) => onProgress?.(ref, r, t) });
-        continue;
+        try {
+          await catalog.fetch(cat.id, { onProgress: (r, t) => onProgress?.(ref, r, t) });
+          continue;
+        } catch (e) { if (!fromHost) throw e; }
       }
       if (ref.idgames) {
         try {
@@ -287,14 +319,22 @@ export const library = {
       if (!bytes) throw userError('missing', `The host could not send ${ref.name || 'a WAD'}.`);
       const hash = await sha1(bytes);
       if (hash !== ref.sha1) throw userError('checksum', `${ref.name || 'A WAD'} from the host failed its SHA-1 check.`);
-      const e = await addBytes(bytes, ref.name || 'LOBBY.WAD', { source: 'peer', temporary, title: ref.title, author: ref.author });
-      if (e.commercial) { await removeStored(e.sha1); throw userError('commercial', 'Commercial IWADs are never shared between players.'); }
+      const e = fromHost
+        ? await addBytes(bytes, cat.file, { source: 'catalog', catalogId: cat.id, title: cat.title, author: cat.authors.join(', ') })
+        : await addBytes(bytes, ref.name || 'LOBBY.WAD', { source: 'peer', temporary, title: ref.title, author: ref.author });
+      if (e.commercial || isRetailMl(e) || isNerve(e)) { await removeStored(e.sha1); throw userError('commercial', 'Commercial WADs are never shared between players.'); }
     }
   },
   /** A WadRef (ROUND2) for a stored PWAD, for a lobby's game.wads. */
   ref(hash) {
     const m = metas.get(hash);
     if (!m) return null;
+    // another release of a catalog file (SIGIL from the re-release): rooms use the catalog's own,
+    // which every player can fetch (the host's page fetches it too, like any room WAD)
+    const alt = m.alt && catalog.get(m.alt);
+    if (alt && alt.sha1 !== m.sha1) {
+      return { sha1: alt.sha1, name: alt.file, size: alt.size, title: alt.title, author: alt.authors.join(', '), source: 'catalog', catalogId: alt.id };
+    }
     return { sha1: m.sha1, name: m.name, size: m.size, title: m.title, author: m.author || '',
       source: m.catalogId ? 'catalog' : 'upload', catalogId: m.catalogId || null, ...(m.idgames ? { idgames: m.idgames.path } : {}) };
   },
@@ -370,6 +410,40 @@ async function gameFile(bytes, member) {
   return { name: pick.name, bytes: pick.bytes, texts };
 }
 
+/**
+ * Several WADs of one release as one PWAD (catalog `members`: Back to Saturn X's a and b halves):
+ * their lumps in order, as loading them one after the other would give. The layout is fixed
+ * (header, each lump's data in turn, the directory; an empty lump at offset 0), so the SHA-1 is
+ * the catalog's (tools/merge_wads.py makes the same file).
+ */
+async function mergedFile(bytes, members, name) {
+  if (!isZip(bytes)) throw userError('format', 'Expected an archive.');
+  const { files, texts } = await unpack(bytes);
+  const lumps = [];
+  for (const m of members) {
+    const f = files.find((x) => x.name.toLowerCase() === m.toLowerCase());
+    if (!f) throw userError('format', `The archive has no ${m}.`);
+    const w = new Wad(f.bytes, m);
+    for (const l of w.lumps) lumps.push([l.name, f.bytes.subarray(l.pos, l.pos + l.size)]);
+  }
+  const body = lumps.reduce((a, [, d]) => a + d.length, 0);
+  const out = new Uint8Array(12 + body + lumps.length * 16);
+  const dv = new DataView(out.buffer);
+  out.set([0x50, 0x57, 0x41, 0x44]);
+  dv.setInt32(4, lumps.length, true);
+  dv.setInt32(8, 12 + body, true);
+  let pos = 12, dir = 12 + body;
+  for (const [n, d] of lumps) {
+    out.set(d, pos);
+    dv.setInt32(dir, d.length ? pos : 0, true);
+    dv.setInt32(dir + 4, d.length, true);
+    for (let c = 0; c < 8 && c < n.length; c++) out[dir + 8 + c] = n.charCodeAt(c);
+    pos += d.length;
+    dir += 16;
+  }
+  return { name, bytes: out, texts };
+}
+
 // ---- the curated catalog ------------------------------------------------------
 
 const BUNDLED = { doom1: 'doom1.wad', freedoom1: 'freedoom1.wad', freedoom2: 'freedoom2.wad', freedm: 'freedm.wad', limewar: 'limewar.wad' };
@@ -391,7 +465,8 @@ loadCatalog();
 export const catalog = {
   ready: loadCatalog,
   /** Catalog entries (helpers such as chex.deh left out unless asked). */
-  list({ helpers = false } = {}) { return (catalogData?.entries || []).filter((e) => helpers || !e.helper); },
+  // (pinned ones first: Back to Saturn X)
+  list({ helpers = false } = {}) { const l = (catalogData?.entries || []).filter((e) => helpers || !e.helper); return [...l.filter((e) => e.pinned), ...l.filter((e) => !e.pinned)]; },
   get: (id) => (catalogData?.entries || []).find((e) => e.id === id) || null,
   /** 'stored' | 'downloading' | 'none' */
   state(id) {
@@ -429,7 +504,7 @@ export const catalog = {
       const e = catalog.get(id);
       const file = BUNDLED[id];
       if (!e && !file) return null;
-      const exmy = file ? /^(doom1|freedoom1)\.wad$/.test(file) : false;
+      const exmy = file ? /^(doom1|freedoom1)\.wad$/.test(file) : IWAD_KINDS[e.base]?.format === 'ExMy';
       const name = typeof map === 'number' ? (exmy ? `E${Math.floor(map / 10)}M${map % 10}` : `MAP${String(map).padStart(2, '0')}`) : String(map).toUpperCase();
       if (file) return previewFromWad(await bundledWad(file), name);
       if (metas.has(e.sha1)) return previewFromWad(new Wad(await library.get(e.sha1)), name);
@@ -452,12 +527,12 @@ export const catalog = {
     const e = catalog.get(id);
     if (!e) throw userError('catalog', `No catalog entry ${id}.`);
     if (downloading.has(id)) return downloading.get(id).promise;
-    const st = { got: 0, total: e.idgames?.zipSize || e.size };
+    const st = { got: 0, total: e.idgames?.zipSize || e.zipSize || e.size };
     st.promise = (async () => {
       const raw = await download(`${serverRoot()}/wads/catalog/${encodeURIComponent(id)}`, (g, t) => {
         st.got = g; if (t) st.total = t; onProgress?.(g, st.total); changed();
       });
-      const f = await gameFile(raw, e.idgames?.member || e.file);
+      const f = e.members ? await mergedFile(raw, e.members, e.file) : await gameFile(raw, e.idgames?.member || e.member || e.file);
       const hash = await sha1(f.bytes);
       if (e.sha1 && hash !== e.sha1) throw userError('checksum', `${e.title}: the download failed its SHA-1 check.`);
       if (e.kind === 'deh') {
@@ -625,6 +700,7 @@ const EPISODES = {
 /** The engine file name of a stored IWAD: the canonical name for commercial ones (Crispy tells Plutonia, TNT and Chex Quest apart by it). */
 function engineName(m) {
   if (m.kind === 'iwad') return m.commercial ? IWAD_KINDS[m.game].file : `${m.game}-${m.sha1.slice(0, 8)}.wad`;
+  if (isNerve(m)) return 'nerve.wad';          // (Crispy knows No Rest for the Living by this name: d_pwad.c)
   const base = m.name.toLowerCase().replace(/\.wad$/, '');
   return `${base}-${m.sha1.slice(0, 6)}.wad`;
 }
@@ -663,6 +739,12 @@ export function iwadGame(entry, bundledEpisodes = null) {
   if (!episodes.length) episodes = [{ title: k.title, episode: 1, map: 1 }];
   // A Deathmatch episode as the bundled games have (a skirmish: catalog.js DM_EXMY): this copy's
   // own maps in rotation, secret ones (ExM9, MAP31/32) out; registered Doom has no episode 4.
+  // Doom II with No Rest for the Living in the library: its episode (Crispy plays nerve.wad as its own
+  // expansion: level order, names, MAP04's secret exit to MAP09, the ending after MAP08)
+  const nerve = m.game === 'doom2' && [...metas.values()].find(isNerve);
+  if (nerve) {
+    episodes = [...episodes, { ...NERVE_EPISODE, files: [engineFile(nerve.sha1)] }];
+  }
   const dm = dmEpisode(m);
   if (dm) episodes = [...episodes, dm];
   const g = {
@@ -693,4 +775,23 @@ export function pwadEpisode(entry, iwad) {
   if (exmy) ep.episode = Math.floor(first / 10);
   if (m.deathmatch) { ep.deathmatch = true; ep.mapset = nums; }
   return ep;
+}
+
+/**
+ * A stored PWAD's episodes on an IWAD game: one per ExMy episode it has levels for (DTWID: 1-3),
+ * named as Doom's; else the one pwadEpisode.
+ */
+export function pwadEpisodes(entry, iwad) {
+  const ep = pwadEpisode(entry, iwad);
+  if (iwad.format !== 'ExMy' || ep.deathmatch) return [ep];
+  const m = metas.get(entry.sha1) || entry;
+  const firsts = new Map();
+  for (const n of m.maps || []) {
+    if (!/^E\dM\d$/.test(n)) continue;
+    const e = Number(n[1]), k = Number(n[3]);
+    if (!firsts.has(e) || k < firsts.get(e)) firsts.set(e, k);
+  }
+  if (firsts.size < 2) return [ep];
+  return [...firsts].sort((a, b) => a[0] - b[0])
+    .map(([e, k]) => ({ ...ep, title: EPISODES.doom[e - 1]?.title || `Episode ${e}`, episode: e, map: k }));
 }

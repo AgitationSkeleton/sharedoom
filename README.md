@@ -70,11 +70,13 @@ cheats, saves or loads don't count.
   touch, and each view with its own status bar, automap and scoreboard. Splitscreen players can also
   join an online room together. On a phone or tablet every player can play by touch, each with
   their own controls in their own view; with two, **Facing** turns player 2's view and controls
-  around so the two can sit across from each other with the phone lying flat between them.
+  around so the two can sit across from each other with the phone lying flat between them, and
+  **Orientation: Portrait** holds the phone upright with a player at each end.
 - **Scoreboard:** F1 shows frags or co-op tallies over the running game.
 - **Chocolate Doom servers:** play on public Chocolate Doom, Crispy Doom, Woof and other
   servers that speak the Chocolate Doom protocol. Browsers can't send UDP, so the packets
-  go through a small relay (`relay/`, running at chocorelay.viosarcade.xyz).
+  go through a small relay (`relay/`, running at chocorelay.viosarcade.xyz). The game logic
+  stays vanilla there (no room rules, no Xbox levels).
 - **WADs in rooms:** if a room uses a commercial IWAD, every player needs the same file.
   Add-ons from outside the curated list come from the host and are deleted when you leave.
 
@@ -94,12 +96,18 @@ cheats, saves or loads don't count.
 
 The WADs screen works like a workshop:
 
-- **Curated:** add-ons whose terms allow sharing, such as Green War and the DWANGO packs.
+- **Curated:** add-ons whose terms allow sharing, such as Back to Saturn X, SIGIL and SIGIL II,
+  Doom the Way id Did, Plutonia 2, Green War and the DWANGO packs.
 - **idgames:** search the idgames archive.
 - **Subscribed:** what you've subscribed to. Subscribing downloads a WAD once and keeps it.
 - **My WADs:** IWADs and PWADs you added from your own files.
 
 Downloaded WADs stay in the browser.
+
+- **The Xbox levels:** E1M10 Sewers (Doom and the shareware) and MAP33 Betray (Doom II), through
+  their secret exits in E1M1 and MAP02, fetched from ClassicDOOM.com on their own.
+- **No Rest for the Living and the Master Levels:** add your own nerve.wad or Master Levels WADs
+  and they play as Doom II episodes. They are never sent to other players.
 
 ![WADs](docs/media/wads.png)
 

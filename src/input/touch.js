@@ -257,7 +257,7 @@ export class TouchControls {
     if (e.pointerType === 'mouse') return;        // the mouse plays the normal way
     e.preventDefault();
     if (!this.sawTouch) { this.sawTouch = true; if (this.running && !this.active && this.wanted()) this.setActive(true); }
-    this.canvas.setPointerCapture?.(e.pointerId);
+    try { this.canvas.setPointerCapture?.(e.pointerId); } catch { /* (a pointer already gone) */ }
     const [x, y] = this.point(e);
     if (this.seats && !this.editing) {
       // splitscreen: the finger is the seat's where it went down, until it lifts
@@ -348,11 +348,28 @@ export class TouchControls {
     return false;
   }
 
-  /** iOS UpdateHudTouch: claim a touch in the doubled box, follow it until release. */
+  /**
+   * iOS UpdateHudTouch: claim a touch in the doubled box, follow it until release. Only a touch
+   * that went down in the box (the nearest its centre), and never one that went down on Fire
+   * (outside the stick's own box): Fire never claims its touches, so the turn stick, whose doubled
+   * box reaches the Fire button, took the fire finger whenever it was free (a thumb lifted for a
+   * moment, or thumb and fire finger landing in the same frame): it jumped to the fire button and
+   * stopped turning, the real thumb ignored, until fire was let go.
+   */
   updateHud(hud) {
     if (!hud) return null;
+    if (hud.touch && !hud.touch.down) hud.touch = null;
     if (!hud.touch) {
-      const t = this.touchIn(hud.x - hud.w / 2, hud.y - hud.h / 2, hud.w * 2, hud.h * 2);
+      const bx = hud.x - hud.w / 2, by = hud.y - hud.h / 2, cx = hud.x + hud.w / 2, cy = hud.y + hud.h / 2;
+      const f = this.huds.fire;
+      let t = null, best = Infinity;
+      for (const c of this.touches.values()) {
+        if (c.owner || !c.down || !inside(c.startX, c.startY, bx, by, hud.w * 2, hud.h * 2)) continue;
+        if (f && f !== hud && inside(c.startX, c.startY, f.x - f.w / 2, f.y - f.h / 2, f.w * 2, f.h * 2)
+          && !inside(c.startX, c.startY, hud.x, hud.y, hud.w, hud.h)) continue;
+        const d = Math.hypot(c.startX - cx, c.startY - cy);
+        if (d < best) { best = d; t = c; }
+      }
       if (t) {
         hud.touch = t;
         t.owner = hud;
@@ -362,7 +379,6 @@ export class TouchControls {
         hud.downY = Math.min(Math.max(t.y, hh), this.h - hh);
       }
     }
-    if (hud.touch && !hud.touch.down) hud.touch = null;
     return hud.touch;
   }
 
@@ -630,10 +646,13 @@ export class TouchControls {
     hud.fresh = false;
     if (hud.touch && !hud.touch.down) hud.touch = null;
     if (!hud.touch) {
-      const t = this.touchIn(hud.x, hud.y, hud.w, hud.h);
-      if (t && t.stateCount === 1) {
+      // (a touch that went down on it this frame: not just the first free one there, which could
+      // be an older one that was never claimed, and the new press was lost behind it)
+      for (const t of this.touches.values()) {
+        if (t.owner || !t.down || t.stateCount !== 1 || !inside(t.x, t.y, hud.x, hud.y, hud.w, hud.h)) continue;
         hud.touch = t; t.owner = hud; hud.fresh = true;
         t.lx = t.x; t.ly = t.y;
+        break;
       }
     }
     hud.pressed = !!hud.touch;
@@ -1081,6 +1100,8 @@ function seatEngine(engine, local) {
     automapTouch() {},
   };
 }
+
+function inside(px, py, x, y, w, h) { return px >= x && px < x + w && py >= y && py < y + h; }
 
 function roundRect(g, x, y, w, h, r) {
   g.beginPath();

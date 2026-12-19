@@ -41,6 +41,9 @@
 #include "m_misc.h" // [crispy] M_StringDuplicate()
 #include "m_random.h" // [crispy] Crispy_Random()
 #include "d_pwad.h" // [crispy] kex secret level
+#ifdef __EMSCRIPTEN__
+#include "sd_ml.h" // [sharedoom] the Master Levels
+#endif
 
 typedef enum
 {
@@ -165,6 +168,14 @@ void F_StartFinale (void)
         finaletext = M2TEXT;
     }
 
+#ifdef __EMSCRIPTEN__
+    if (SD_ML_FinaleText()) // [sharedoom] the end of a Master Levels order
+    {
+        finaletext = SD_ML_FinaleText();
+        finaleflat = "SLIME16";
+    }
+#endif
+
     // Do dehacked substitutions of strings
   
     finaletext = DEH_String(finaletext);
@@ -211,6 +222,11 @@ void F_Ticker (void)
 				
       if (i < MAXPLAYERS)
       {	
+#ifdef __EMSCRIPTEN__
+	if (SD_ML_Cast()) // [sharedoom] the Master Levels' ending
+	  F_StartCast ();
+	else
+#endif
 	if (gamemission == pack_nerve && gamemap == 8)
 	  F_StartCast ();
 	else

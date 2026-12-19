@@ -48,6 +48,9 @@
 #include "wi_stuff.h"
 
 #include "d_pwad.h" // [crispy] kex secret level
+#ifdef __EMSCRIPTEN__
+#include "sd_ml.h" // [sharedoom] the Master Levels
+#endif
 
 //
 // Data needed to add patches to full screen intermission pics.
@@ -423,6 +426,15 @@ void WI_drawLF(void)
 {
     int y = WI_TITLEY;
 
+#ifdef __EMSCRIPTEN__
+    if (SD_ML_TextName(wbs->last)) // [sharedoom] a Master Level without a name picture
+    {
+        SD_ML_DrawText(y, SD_ML_TextName(wbs->last));
+        V_DrawPatch((ORIGWIDTH - SHORT(finished->width)) / 2, y + 12, finished);
+        return;
+    }
+#endif
+
     // [crispy] prevent crashes with maps without map title graphics lump
     if (wbs->last >= num_lnames || lnames[wbs->last] == NULL)
     {
@@ -466,6 +478,15 @@ void WI_drawLF(void)
 void WI_drawEL(void)
 {
     int y = WI_TITLEY;
+
+#ifdef __EMSCRIPTEN__
+    if (SD_ML_TextName(wbs->next)) // [sharedoom] a Master Level without a name picture
+    {
+        V_DrawPatch((ORIGWIDTH - SHORT(entering->width))/2, y, entering);
+        SD_ML_DrawText(y + (5*SHORT(entering->height))/4, SD_ML_TextName(wbs->next));
+        return;
+    }
+#endif
 
     // [crispy] prevent crashes with maps without map title graphics lump
     if (wbs->next >= num_lnames || lnames[wbs->next] == NULL)
@@ -882,6 +903,11 @@ void WI_drawShowNextLoc(void)
         (gamemission == pack_master && wbs->last == 19 && !secretexit) ||
         (gamemission == pack_master && !D_CheckMasterlevelKex() && wbs->last == 20))
         return;
+
+#ifdef __EMSCRIPTEN__
+    if (SD_ML_Ending()) // [sharedoom] the Master Levels: nothing comes next
+        return;
+#endif
 
     // draws which level you are entering..
     if ( (gamemode != commercial)

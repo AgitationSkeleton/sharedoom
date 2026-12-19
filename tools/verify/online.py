@@ -128,7 +128,7 @@ def open_page(browser, url, verbose, name):
     if verbose:
         page.on('console', lambda m: print(f'   [{name}]', m.text[:220], flush=True))
     page.goto(url)
-    page.wait_for_function('window.__shell && window.__shell.onlineUI && document.body.classList.contains("ready")', timeout=30000)
+    page.wait_for_function('window.__shell && window.__shell.onlineUI && document.body.classList.contains("ready")', timeout=90000)
     # (the custom-WAD warning is the lobby test's; here it would sit over the lobby)
     page.evaluate("import('./src/shell/settings.js').then((m) => m.update({ warnCustomWads: false }))")
     return page

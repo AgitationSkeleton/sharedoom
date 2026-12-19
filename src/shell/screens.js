@@ -16,6 +16,7 @@ import { library, iwadGame, chooseFile } from '../wads/library.js';
 import { saveScreens } from './screens-saves.js';
 import { crtItems } from './crt.js';
 import { scoresScreen } from './screens-scores.js';
+import { ORDERS, LEVELS, mlEpisode } from '../wads/masterlevels.js';
 
 export function screens(app) {
   const S = {};
@@ -139,7 +140,22 @@ export function screens(app) {
 
   // A game from the Singleplayer menu: a skirmish (FreeDM, LIMEWAR, the Deathmatch episodes)
   // starts at once on I'm too young to die (the bots have their own skill); the rest asks.
-  S.play = (iwad, ep) => (isSkirmish(iwad, ep) ? app.startGame(iwad, ep, 0) : app.menu.push(S.skill(iwad, ep)));
+  S.play = (iwad, ep) => (ep.ml === 'menu' ? app.menu.push(S.masterLevels(iwad))
+    : isSkirmish(iwad, ep) ? app.startGame(iwad, ep, 0) : app.menu.push(S.skill(iwad, ep)));
+
+  // The Master Levels (Doom II's episode once the player has them all, src/wads/masterlevels.js):
+  // played through in one of the releases' orders, or one level at a time (back here after it).
+  S.masterLevels = (iwad) => ({
+    title: 'Master Levels',
+    id: 'master-levels',
+    items: () => [
+      { type: 'heading', label: 'Play through' },
+      ...ORDERS.map((o) => ({ type: 'action', label: o.title, run: () => app.menu.push(S.skill(iwad, mlEpisode(o.id))) })),
+      { type: 'gap' },
+      { type: 'heading', label: 'One level' },
+      ...LEVELS.map((l) => ({ type: 'action', label: l.title, run: () => app.menu.push(S.skill(iwad, mlEpisode('lv-' + l.id))) })),
+    ],
+  });
 
   // (single player only: Ultra Nightmare is offered here and nowhere else)
   S.skill = (iwad, ep, { rando = false } = {}) => {

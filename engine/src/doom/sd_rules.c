@@ -93,12 +93,11 @@ void SD_RulesFromArgs(void)
         free(copy);
     }
 
-    // a Chocolate Doom server's game: its own rules only, never teams, CTF
-    // or mutators
+    // a Chocolate Doom server's game: its own rules only (vanilla: the defaults are vanilla's),
+    // never teams, CTF, mutators or any room rule, so its clients all play the same game
     if (M_CheckParm("-sdchoco") > 0)
     {
-        sd_rules.teamplay = sd_rules.ctf = sd_rules.capturelimit = 0;
-        sd_rules.mutators = sd_rules.seed = 0;
+        SD_RulesDefaults();
     }
 }
 

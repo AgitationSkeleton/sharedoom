@@ -20,6 +20,7 @@ import {
   MODES, ACCESS, RULE_MODE, iwadOptions, iwadValue, episodeOptions, mapOptions, mapLump, gameTitle,
   withIwad, withEpisode, withMap,
 } from './game.js';
+import { ML_SHA1 } from '../../wads/mldata.js';
 
 /** The room's four slots; rooms without a slot list get one from their members. */
 export function slotsOf(room) {
@@ -177,6 +178,8 @@ export function lobbyScreen(L) {
       else tags.append(m.ready ? txt('Ready', 'green') : txt('Not ready', 'gray'));
       if (m.id === net.you && !slot.local) tags.append(txt('You', 'white'));
       if (m.missing?.iwad) { const x = txt('No IWAD', 'red'); x.classList.add('noiwad'); tags.append(x); }
+      // (the Master Levels are retail: a member without them has to add their own)
+      else if (m.missing?.wads?.includes(ML_SHA1)) { const x = txt('No WADs', 'red'); x.classList.add('noiwad'); tags.append(x); }
       else if (m.missing?.wads?.length) tags.append(txt('Getting WADs', 'gold'));
       if (m.connected === false) tags.append(txt('...', 'gray'));
       if (Number.isFinite(m.rtt) && !slot.local) tags.append(txt(`${Math.round(m.rtt)}ms`, 'gray'));

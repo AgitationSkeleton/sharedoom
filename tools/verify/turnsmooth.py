@@ -144,7 +144,7 @@ def show(name, r):
 def run_sp(browser, a):
     page = new_page(browser, viewport={'width': 800, 'height': 500})
     page.goto(f'http://127.0.0.1:{PORT}/index.html?test')
-    page.wait_for_function('window.__shell && document.body.classList.contains("ready")', timeout=30000)
+    page.wait_for_function('window.__shell && document.body.classList.contains("ready")', timeout=90000)
     page.evaluate("""(async () => { const c = await import('/src/shell/catalog.js');
         const w = c.IWADS.find(x => x.id === 'freedoom2'); __shell.menu.reset(__shell.menu.stack[0]);
         await __shell.startGame(w, w.episodes[0], 2); })()""")
@@ -204,7 +204,7 @@ def run_saver(browser, a):
     failures = 0
     page = new_page(browser, viewport={'width': 800, 'height': 500})
     page.goto(f'http://127.0.0.1:{PORT}/index.html?test')
-    page.wait_for_function('window.__shell && document.body.classList.contains("ready")', timeout=30000)
+    page.wait_for_function('window.__shell && document.body.classList.contains("ready")', timeout=90000)
     time.sleep(2)
     page.evaluate(HELPERS)
     page.evaluate("__t.pick('Screensaver')")

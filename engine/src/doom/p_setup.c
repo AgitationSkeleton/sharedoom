@@ -1210,6 +1210,34 @@ int P_GetNumForMap (int episode, int map, boolean critical)
 // pointer to the current map lump info struct
 lumpinfo_t *maplumpinfo;
 
+// [sharedoom] The Xbox levels (src/wad/xbox.js): with E1M10 "Sewers" or MAP33 "Betray" loaded, a
+// wall in E1M1 and one in MAP02 are the Xbox IWADs' secret exit switches (S1, special 51; on the
+// PC they do nothing): E1M1's courtyard wall (Ultimate Doom's line 268, the shareware's 272) and
+// MAP02's narrow stone wall (line 283). Found by their ends, so any release of id's map has them;
+// only a line with no special (a PWAD's own E1M1 or MAP02 is left alone).
+static void SD_XboxLine(int x1, int y1, int x2, int y2)
+{
+    int i;
+    for (i = 0; i < numlines; i++)
+    {
+        const int ax = lines[i].v1->x >> FRACBITS, ay = lines[i].v1->y >> FRACBITS;
+        const int bx = lines[i].v2->x >> FRACBITS, by = lines[i].v2->y >> FRACBITS;
+        if (lines[i].special == 0 &&
+            ((ax == x1 && ay == y1 && bx == x2 && by == y2) || (ax == x2 && ay == y2 && bx == x1 && by == y1)))
+        {
+            lines[i].special = 51;
+            return;
+        }
+    }
+}
+static void SD_XboxSecretExits(int episode, int map)
+{
+    if (crispy->havee1m10 && gamemode != commercial && episode == 1 && map == 1)
+        SD_XboxLine(2272, -3008, 2432, -3112);
+    if (crispy->havemap33 && gamemode == commercial && gamemission == doom2 && map == 2)
+        SD_XboxLine(1360, 952, 1360, 984);
+}
+
 //
 // P_SetupLevel
 //
@@ -1328,6 +1356,7 @@ P_SetupLevel
 	P_LoadLineDefs_Hexen (lumpnum+ML_LINEDEFS);
     else
     P_LoadLineDefs (lumpnum+ML_LINEDEFS);
+    SD_XboxSecretExits(episode, map);   // [sharedoom]
 
     // [crispy] (re-)create BLOCKMAP if necessary
     if (!crispy_validblockmap)

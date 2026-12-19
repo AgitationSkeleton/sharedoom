@@ -205,6 +205,8 @@ static mobj_t pred_mo;
 static player_t pred_pl;
 static localview_t pred_lv;
 static int pred_prnd;
+static struct { unsigned seq; int sfx; } shotsnd[16];   // sounds played ahead (SD_OnlineShotHeard)
+static int nshotsnd;
 static short ownkeyturn;         // the last ticcmd built: its key and pad turning (BuildLocal)
 int SD_KeyboardLocal(void);      // sd_local.c
 extern int prndindex;
@@ -1397,6 +1399,7 @@ static void Resync(void)
     sentcount = 0;          // (the host counts again from our new hello)
     predicted = false;
     usedcount = -1;
+    nshotsnd = 0;
     playms = -1;
     free(snap);
     snap = NULL;
@@ -2011,6 +2014,283 @@ static void PredictTic(player_t *pl, const ticcmd_t *cmd)
         P_ZMovement(mo);
 }
 
+// ---- own shots ahead of the host (drawn and heard only) ----------------------
+//
+// A member's fire press reached its own screen only when the host's tic with it
+// came back: a round trip, the host's cushion and the playback buffer later
+// (netlag.py, firelag.py: about 300 ms at 50 ms each way). Its moves and turns
+// were already drawn at once (above); now its weapon is too. For the frame, the
+// same ticcmds run through the weapon's states (P_MovePsprites) with the weapon
+// actions cut down to what shows: the next state, the flash, the light, the
+// ammo count, the sound. No shot is fired, nothing random is drawn, and the
+// player is put back after the frame with the rest (SD_PredictEnd), so the game
+// never sees it. Each sound is played once, the first frame its ticcmd fires
+// it; when the real tic fires it, that one is left out (SD_OnlineShotHeard).
+
+int sd_fireahead = 1;            // (sharedoom_fireahead: tests measure with and without)
+int sd_ownsounds;                // sounds started from this page's player (tests: sd_net.c)
+static boolean wpn_stop, wpn_playing;
+static unsigned wpn_seq;         // the ticcmd being run (sentcount numbering)
+
+void A_WeaponReady(mobj_t *mo, player_t *pl, pspdef_t *psp);
+void A_ReFire(mobj_t *mo, player_t *pl, pspdef_t *psp);
+void A_CheckReload(mobj_t *mo, player_t *pl, pspdef_t *psp);
+void A_Lower(mobj_t *mo, player_t *pl, pspdef_t *psp);
+void A_Raise(mobj_t *mo, player_t *pl, pspdef_t *psp);
+void A_GunFlash(mobj_t *mo, player_t *pl, pspdef_t *psp);
+void A_FirePistol(mobj_t *mo, player_t *pl, pspdef_t *psp);
+void A_FireShotgun(mobj_t *mo, player_t *pl, pspdef_t *psp);
+void A_FireShotgun2(mobj_t *mo, player_t *pl, pspdef_t *psp);
+void A_FireCGun(mobj_t *mo, player_t *pl, pspdef_t *psp);
+void A_FireMissile(mobj_t *mo, player_t *pl, pspdef_t *psp);
+void A_FirePlasma(mobj_t *mo, player_t *pl, pspdef_t *psp);
+void A_FireBFG(mobj_t *mo, player_t *pl, pspdef_t *psp);
+void A_BFGsound(mobj_t *mo, player_t *pl, pspdef_t *psp);
+void A_OpenShotgun2(mobj_t *mo, player_t *pl, pspdef_t *psp);
+void A_LoadShotgun2(mobj_t *mo, player_t *pl, pspdef_t *psp);
+void A_CloseShotgun2(mobj_t *mo, player_t *pl, pspdef_t *psp);
+void A_Light0(mobj_t *mo, player_t *pl, pspdef_t *psp);
+void A_Light1(mobj_t *mo, player_t *pl, pspdef_t *psp);
+void A_Light2(mobj_t *mo, player_t *pl, pspdef_t *psp);
+extern int deh_bfg_cells_per_shot;
+
+// The ticcmd's position against the host's count of them used: -1 is the one the tic being
+// run used (ClientRunTics sets usedcount first); 0 and up are still ahead.
+static int ShotAhead(unsigned seq)
+{
+    return (signed char) ((seq - (unsigned) usedcount) & 255);
+}
+
+static void WpnSound(void *origin, int sfx)
+{
+    int k;
+
+    for (k = 0; k < nshotsnd; k++)
+    {
+        int d = (signed char) ((wpn_seq - shotsnd[k].seq) & 255);
+        if (shotsnd[k].sfx == sfx && d >= -2 && d <= 2)
+        {
+            // played on an earlier frame (a tic or two off when the tics run since then
+            // differed from the ticcmds as sent: a merge, a late one; the chaingun's shots are
+            // four apart)
+            shotsnd[k].seq = wpn_seq;
+            return;
+        }
+    }
+    if (nshotsnd == 16)
+    {
+        memmove(shotsnd, shotsnd + 1, 15 * sizeof(shotsnd[0]));
+        nshotsnd--;
+    }
+    shotsnd[nshotsnd].seq = wpn_seq;
+    shotsnd[nshotsnd].sfx = sfx;
+    nshotsnd++;
+    wpn_playing = true;
+    S_StartSound(origin, sfx);
+    wpn_playing = false;
+}
+
+// The real S_StartSound: false to play it. True for this page's player's sound that a frame
+// played ahead already (the oldest such, its ticcmd the one being run or about).
+boolean SD_OnlineShotHeard(void *origin, int sfx)
+{
+    player_t *pl = &players[consoleplayer];
+    int k, best = -1, bestd = 1000;
+
+    if (!sd_online || !origin || (origin != pl->so && origin != pl->mo))
+        return false;
+    if (!wpn_playing && !is_host && usedcount >= 0)
+    {
+        for (k = 0; k < nshotsnd; k++)
+        {
+            int d = ShotAhead(shotsnd[k].seq);
+            if (shotsnd[k].sfx == sfx && d <= 2 && d >= -8 && d < bestd)
+            {
+                best = k;
+                bestd = d;
+            }
+        }
+        if (best >= 0)
+        {
+            memmove(shotsnd + best, shotsnd + best + 1, (nshotsnd - best - 1) * sizeof(shotsnd[0]));
+            nshotsnd--;
+            return true;
+        }
+    }
+    sd_ownsounds++;
+    return false;
+}
+
+// P_CheckAmmo without its weapon change (a change is not drawn ahead)
+static boolean WpnAmmo(player_t *pl)
+{
+    weapontype_t w = pl->readyweapon;
+    int ammo = weaponinfo[w].ammo;
+    int count = w == wp_bfg ? deh_bfg_cells_per_shot : w == wp_supershotgun ? 2 : 1;
+
+    if (!pl->weaponowned[w] || (ammo != am_noammo && (ammo >= NUMAMMO || pl->ammo[ammo] < count)))
+        return false;
+    return true;
+}
+
+static void WpnUse(player_t *pl, int n)
+{
+    int ammo = weaponinfo[pl->readyweapon].ammo;
+
+    if (ammo < NUMAMMO)
+        pl->ammo[ammo] = pl->ammo[ammo] > n ? pl->ammo[ammo] - n : 0;
+}
+
+static void WpnSet(player_t *pl, int pos, int stnum);
+
+static void WpnFire(player_t *pl)
+{
+    if (!WpnAmmo(pl))
+    {
+        wpn_stop = true;
+        return;
+    }
+    WpnSet(pl, ps_weapon, weaponinfo[pl->readyweapon].atkstate);
+}
+
+// A weapon state's action, as much of it as is drawn or heard
+static void WpnAction(player_t *pl, pspdef_t *psp)
+{
+    actionf_p3 a = psp->state->action.acp3;
+    weapontype_t w = pl->readyweapon;
+    int flash = weaponinfo[w].flashstate;
+
+    if (a == (actionf_p3) A_WeaponReady)
+    {
+        if (pl->pendingweapon != wp_nochange || !pl->health)
+            wpn_stop = true;
+        else if (pl->cmd.buttons & BT_ATTACK)
+        {
+            if (!pl->attackdown || (w != wp_missile && w != wp_bfg))
+            {
+                pl->attackdown = true;
+                WpnFire(pl);
+            }
+        }
+        else
+            pl->attackdown = false;
+    }
+    else if (a == (actionf_p3) A_ReFire || a == (actionf_p3) A_CloseShotgun2)
+    {
+        if (a == (actionf_p3) A_CloseShotgun2)
+            WpnSound(pl->so, sfx_dbcls);
+        if ((pl->cmd.buttons & BT_ATTACK) && pl->pendingweapon == wp_nochange && pl->health)
+        {
+            pl->refire++;
+            WpnFire(pl);
+        }
+        else
+        {
+            pl->refire = 0;
+            if (!WpnAmmo(pl))
+                wpn_stop = true;
+        }
+    }
+    else if (a == (actionf_p3) A_CheckReload)
+    {
+        if (!WpnAmmo(pl))
+            wpn_stop = true;
+    }
+    else if (a == (actionf_p3) A_Lower || a == (actionf_p3) A_Raise)
+        wpn_stop = true;        // (a weapon change: left to the real tics)
+    else if (a == (actionf_p3) A_GunFlash)
+        WpnSet(pl, ps_flash, flash);
+    else if (a == (actionf_p3) A_FirePistol || a == (actionf_p3) A_FireShotgun || a == (actionf_p3) A_FireShotgun2)
+    {
+        WpnSound(pl->so, a == (actionf_p3) A_FirePistol ? sfx_pistol : a == (actionf_p3) A_FireShotgun ? sfx_shotgn : sfx_dshtgn);
+        WpnUse(pl, a == (actionf_p3) A_FireShotgun2 ? 2 : 1);
+        WpnSet(pl, ps_flash, flash);
+    }
+    else if (a == (actionf_p3) A_FireCGun)
+    {
+        int ammo = weaponinfo[w].ammo;
+        WpnSound(pl->so, sfx_pistol);
+        if (ammo < NUMAMMO && !pl->ammo[ammo])
+            return;
+        WpnUse(pl, 1);
+        WpnSet(pl, ps_flash, flash + (psp->state - &states[S_CHAIN1]));
+    }
+    else if (a == (actionf_p3) A_FirePlasma)
+    {
+        WpnUse(pl, 1);
+        WpnSet(pl, ps_flash, flash);    // (the real one picks one of two at random)
+    }
+    else if (a == (actionf_p3) A_FireMissile)
+        WpnUse(pl, 1);
+    else if (a == (actionf_p3) A_FireBFG)
+        WpnUse(pl, deh_bfg_cells_per_shot);
+    else if (a == (actionf_p3) A_BFGsound)
+        WpnSound(pl->mo, sfx_bfg);
+    else if (a == (actionf_p3) A_OpenShotgun2)
+        WpnSound(pl->so, sfx_dbopn);
+    else if (a == (actionf_p3) A_LoadShotgun2)
+        WpnSound(pl->so, sfx_dbload);
+    else if (a == (actionf_p3) A_Light0)
+        pl->extralight = 0;
+    else if (a == (actionf_p3) A_Light1)
+        pl->extralight = 1;
+    else if (a == (actionf_p3) A_Light2)
+        pl->extralight = 2;
+    // (anything else, the fist's and the saw's hits among them: nothing drawn ahead)
+}
+
+// P_SetPsprite with WpnAction
+static void WpnSet(player_t *pl, int pos, int stnum)
+{
+    pspdef_t *psp = &pl->psprites[pos];
+    int guard;
+
+    for (guard = 0; guard < 64 && !wpn_stop; guard++)
+    {
+        state_t *st;
+
+        if (!stnum)
+        {
+            psp->state = NULL;
+            break;
+        }
+        st = &states[stnum];
+        psp->state = st;
+        psp->tics = st->tics;
+        if (st->misc1)
+        {
+            psp->sx = psp->sx2 = st->misc1 << FRACBITS;
+            psp->sy = psp->sy2 = st->misc2 << FRACBITS;
+        }
+        if (st->action.acp3)
+        {
+            WpnAction(pl, psp);
+            if (!psp->state)
+                break;
+        }
+        if (psp->tics)
+            break;
+        stnum = psp->state->nextstate;
+    }
+}
+
+// One tic of the weapon (P_MovePsprites), for the frame
+static void PredictWeapon(player_t *pl)
+{
+    int i;
+
+    if (pl->cmd.buttons & BT_CHANGE)
+        wpn_stop = true;        // (a weapon change: left to the real tics)
+    for (i = ps_weapon; i <= ps_flash && !wpn_stop; i++)
+    {
+        pspdef_t *psp = &pl->psprites[i];
+        if (psp->state && psp->tics != -1 && !--psp->tics)
+            WpnSet(pl, i, psp->state->nextstate);
+    }
+    pl->psprites[ps_flash].sx = pl->psprites[ps_weapon].sx;
+    pl->psprites[ps_flash].sy = pl->psprites[ps_weapon].sy;
+}
+
 // Before a frame is drawn: this member's player where its own ticcmds the
 // host has not used yet will take it. Its old position is where the last but
 // one of them takes it, so the camera moves smoothly on this page's own clock.
@@ -2021,6 +2301,17 @@ void SD_PredictBegin(void)
     unsigned n, i;
 
     predicted = false;
+    for (i = 0; i < nshotsnd && usedcount >= 0; )
+    {
+        if (ShotAhead(shotsnd[i].seq) < -8)
+        {
+            // played ahead, but the real tic did not fire it: forget it
+            memmove(shotsnd + i, shotsnd + i + 1, (nshotsnd - i - 1) * sizeof(shotsnd[0]));
+            nshotsnd--;
+        }
+        else
+            i++;
+    }
     if (!sd_online || is_host || !started || joining || usedcount < 0 || gamestate != GS_LEVEL
         || demoplayback || !playeringame[consoleplayer] || pl->playerstate != PST_LIVE || !mo
         || mo->reactiontime || sd_isbot[consoleplayer])
@@ -2033,6 +2324,7 @@ void SD_PredictBegin(void)
     pred_lv = localview;
     pred_prnd = prndindex;
     sd_predicting = true;
+    wpn_stop = !sd_fireahead;
     for (i = n; i > 0; i--)
     {
         if (i == 1)
@@ -2045,6 +2337,11 @@ void SD_PredictBegin(void)
             pl->oldlookdir = pl->lookdir;
         }
         PredictTic(pl, &sentcmd[(sentcount - i) & 255]);
+        if (!wpn_stop)
+        {
+            wpn_seq = sentcount - i;
+            PredictWeapon(pl);
+        }
     }
     sd_predicting = false;
     predframes++;
