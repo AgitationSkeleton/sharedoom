@@ -485,7 +485,7 @@ export function libraryGames(app, S) {
         ...(camp.length ? [{ type: 'action', label: 'Randomizer', run: () => app.menu.push(S.skill(g, camp[0], { rando: true })) }] : []),
         ...dm.map((ep) => ({ type: 'action', label: 'Deathmatch', run: () => S.play(g, ep) })),
         GAP,
-        P(e.multi ? 'A new one every day. Rooms can play it too.' : 'A new one every day. Single player only: it has no deathmatch starts.', { center: true, color: 'gray' }),
+        P('Check back daily for a fresh SLIGE-generated Megawad from soulsphere.org!', { center: true, color: 'gray' }),
       ],
     };
   };
@@ -532,7 +532,7 @@ export function wadCredits() {
       H('Wad of the Day'),
       P('A new SLIGE megawad every day by Simon Howard; SLIGE by David M. Chess.'),
       P('Public domain. soulsphere.org', { color: 'gray' }),
-      RULE,
+      RULE,
       P('Archives: idgames (Doomworld and mirrors), Sentinel\'s Playground, Romero Games (SIGIL).', { color: 'gray' }),
     ],
   };

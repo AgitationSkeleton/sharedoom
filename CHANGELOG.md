@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.17
+
+### Fixes
+- The Wad of the Day screen: one short line, "Check back daily for a fresh SLIGE-generated Megawad from soulsphere.org!"
+
 ## v1.0.16
 
 ### Wad of the Day

@@ -110,7 +110,7 @@ def main():
         if r is None:
             return finish(b, web)
         check('it offers Play and the Randomizer, and no Deathmatch (no deathmatch starts)', r['labels'] == ['Play', 'Randomizer'], r['labels'])
-        check('it says it is single player only', 'Single player only' in r['text'], r['text'])
+        check('it says to check back daily', 'Check back daily' in r['text'], r['text'])
         check('one Wad of the Day in the library, 32 levels, not for rooms', len(r['entries']) == 1 and r['entries'][0]['maps'] == 32 and not r['entries'][0]['multi'], r['entries'])
         check('it is not in the library lists or in Add-ons', not r['listed'] and not any(r['entries'][0]['title'][:20] in x for x in r['addons']), r['addons'])
         first = r['entries'][0]['sha1']
