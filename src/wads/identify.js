@@ -81,12 +81,14 @@ function levels(w) {
         // (deathmatch starts and monsters, ExMy/MAPxx Doom format: 10 bytes a thing, its type at 6)
         const dv = new DataView(w.bytes.buffer, w.bytes.byteOffset + s.pos, s.size);
         let dm = 0, monsters = 0;
+        const coop = new Set();
         for (let o = 0; o + 10 <= s.size; o += 10) {
           const t = dv.getInt16(o + 6, true);
           if (t === 11) dm++;
+          else if (t >= 2 && t <= 4) coop.add(t);
           else if (MONSTERS.has(t)) monsters++;
         }
-        out.things.push({ dm, monsters });
+        out.things.push({ dm, monsters, coop: coop.size });
       }
       else if (MAP.test(s.name)) break;
     }
@@ -197,8 +199,10 @@ export async function identify(bytes, fileName = '') {
   // level has deathmatch starts and the levels have hardly any monsters
   const dmLike = lv.things.length > 0 && lv.things.every((t) => t.dm >= 2)
     && lv.things.reduce((a, t) => a + t.monsters, 0) <= 2 * lv.things.length;
+  // Starts for a network game on every level: players 2-4, and the four deathmatch starts vanilla needs
+  const multiStarts = lv.things.length > 0 && lv.things.every((t) => t.coop === 3 && t.dm >= 4);
   return { kind: 'pwad', game, sha1: hash, bytes, name: cleanFileName(fileName, 'PWAD.WAD'), maps: lv.maps,
-    format: game ? IWAD_KINDS[game].format : null, warnings, deathmatch: dmLike, known };
+    format: game ? IWAD_KINDS[game].format : null, warnings, deathmatch: dmLike, known, multiStarts };
 }
 
 async function identifyDeh(bytes, fileName) {

@@ -6,7 +6,8 @@ Doomworld's idgames API (which has ratings) sits behind a bot check that refuses
 cross-origin pages, so the browser works from the archive's own files instead: a mirror's
 ls-laR.gz lists every file (folder, size, date), and each upload's .txt gives title, author,
 description and the advanced-engine line. This tool reads the vanilla level folders
-(levels/doom, levels/doom2 and their deathmatch folders; the Ports folders are left out) and
+(levels/doom, levels/doom2 and their deathmatch folders, and themes; the Ports folders and a few
+themes folders are left out, THEMES_OUT) and
 writes one compact row per file. Ratings and vote counts are not in the archive files, so the
 index has none. Files uploaded after the index was made still show up (the server merges the
 live ls-laR), with their file name as the title until the index is made again.
@@ -20,7 +21,10 @@ OUT = os.path.join(ROOT, 'server', 'data', 'idgames-meta.bin')     # gzip of the
 CACHE = os.path.join(ROOT, 'work', 'idgames-txt')
 UA = 'ShareDoom index builder (one-time metadata index of idgames level text files)'
 MONTHS = {m: i + 1 for i, m in enumerate('Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split())}
-VANILLA = re.compile(r'^levels/(doom|doom2)(/|$)')
+VANILLA = re.compile(r'^(levels/(doom|doom2)|themes)(/|$)')
+# (themes: Doom's theme sets, as the WADs browser lists them; not the adult and prank folders, Hacx
+# (its own IWAD) or TeamTNT's Boom releases (server/src/wads.js THEMES_OUT, the same list)
+THEMES_OUT = re.compile(r'^themes/(x-rated|terrywads|hacx|TeamTNT/boom)(/|$)', re.I)
 
 
 def get(url, tries=3):
@@ -45,7 +49,7 @@ def listing(mirror):
         if line.endswith(':'):
             cur = line[:-1].lstrip('./')
             continue
-        if not VANILLA.match(cur) or '/Ports' in cur or not line.startswith('-'):
+        if not VANILLA.match(cur) or THEMES_OUT.match(cur) or '/Ports' in cur or not line.startswith('-'):
             continue
         m = re.match(r'^\S+\s+\d+\s+\S+\s+\S+\s+(\d+)\s+(\w{3})\s+(\d+)\s+([\d:]+)\s+(.+)$', line.strip())
         if not m:
@@ -96,8 +100,11 @@ def parse(txt):
                 break
         desc = re.sub(r'\s+', ' ', ' '.join(prose))
     engine = pick('advanced engine needed', 'port', 'source port', 'engine')
+    # (the game, for the themes folders, where the folder does not say: Doom II if the text says so)
+    said = ' '.join([pick('game'), pick('description'), title, pick('base')]).lower()
+    game = 'doom2' if re.search(r'doom\s*(2|ii)\b|doom2|final doom|plutonia|tnt|map\d\d', said) else 'doom'
     clean = lambda s, n: re.sub(r'\s+', ' ', re.sub(r'[\x00-\x1f\x7f-\x9f]', '', s)).strip().lstrip(':;-=* ').strip()[:n]
-    return clean(title, 70), clean(author, 60), clean(desc, 180), clean(engine, 40)
+    return clean(title, 70), clean(author, 60), clean(desc, 180), clean(engine, 40), game
 
 
 def main():
@@ -127,13 +134,15 @@ def main():
     with concurrent.futures.ThreadPoolExecutor(a.workers) as ex:
         for path, b in zip(paths, ex.map(text, paths)):
             size, date = files[path]
-            title, author, desc, engine = parse(b.decode('latin1')) if b else ('', '', '', '')
-            rows.append([path, title, author, desc, date, size, engine])
+            title, author, desc, engine, game = parse(b.decode('latin1')) if b else ('', '', '', '', 'doom')
+            if path.startswith('levels/'):
+                game = 'doom2' if path.startswith('levels/doom2/') else 'doom'
+            rows.append([path, title, author, desc, date, size, engine, game])
             done += 1
             if done % 500 == 0:
                 print(done, flush=True)
     doc = {'v': 1, 'generated': datetime.date.today().isoformat(), 'mirror': a.mirror,
-           'fields': ['path', 'title', 'author', 'description', 'date', 'size', 'engine'],
+           'fields': ['path', 'title', 'author', 'description', 'date', 'size', 'engine', 'game'],
            'note': 'From the idgames archive text files; no ratings or vote counts (not in the archive files).',
            'files': rows}
     os.makedirs(os.path.dirname(OUT), exist_ok=True)

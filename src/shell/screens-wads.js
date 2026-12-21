@@ -15,7 +15,7 @@
 // Also: the Singleplayer rows for library IWADs and PWADs (libraryGames) and the credits page for
 // the catalog (wadCredits).
 
-import { library, catalog, idgames, IWAD_KINDS, basesFor, iwadNeeds, iwadGame, pwadEpisodes, SORT_NAMES, isNerve } from '../wads/library.js';
+import { library, catalog, idgames, wotd, IWAD_KINDS, basesFor, iwadNeeds, iwadGame, pwadEpisodes, SORT_NAMES, isNerve } from '../wads/library.js';
 import { IWADS } from './catalog.js';
 import { mlAvailable, isMlEntry } from '../wads/masterlevels.js';
 import { clone } from './theme.js';
@@ -311,7 +311,9 @@ export function wadsTab(menu, { mode = 'single', onPick = null, isPicked = null,
       ];
     }
     if (st.tab === 'mine') {
-      const mine = library.list({ subscribed: false }).filter((e) => e.kind !== 'deh');
+      // (a room: the Wad of the Day too, when it has co-op and deathmatch starts)
+      const day = mode === 'lobby' ? library.list({ wotd: true }).filter((e) => e.source === 'wotd' && e.multi) : [];
+      const mine = [...library.list({ subscribed: false }).filter((e) => e.kind !== 'deh'), ...day];
       return [
         ...mine.map((e) => cardItem(fromStored(e), { button: 'delete' })),
         ...(mine.length ? [] : [P('No uploads yet.', { center: true, color: 'gray' })]),
@@ -448,6 +450,46 @@ export function libraryGames(app, S) {
 
   S.wads = (opts = {}) => wadsTab(app.menu, { mode: 'single', onPick: (e) => openPwad(e), ...opts });
 
+  // The Wad of the Day (library.js wotd): fetched again on every pick, replacing the last. Played on
+  // the player's Doom II, else Freedoom: Phase 2 (with the Doom 1 look if it is on); its levels, the
+  // Randomizer on them, and a Deathmatch only when every level has co-op and deathmatch starts.
+  // Never saved (main.js app.current.wotd).
+  let wotdTicket = 0;
+  const fetchWotd = () => {
+    const ticket = ++wotdTicket;
+    const wait = { title: 'Wad of the Day', _wads: true, items: [P('Fetching today\'s Wad of the Day...', { center: true })] };
+    app.menu.push(wait);
+    wotd.fetch().then((e) => {
+      if (ticket !== wotdTicket || app.menu.screen !== wait) return;
+      app.menu.pop();
+      app.menu.push(S.wotd(e));
+    }, (err) => {
+      if (ticket !== wotdTicket || app.menu.screen !== wait) return;
+      app.menu.pop();
+      app.menu.push(message('Wad of the Day', [errText(err)]));
+    });
+  };
+  S.wotd = (e) => {
+    const bases = basesOf(e);
+    const g = bases.find((b) => b.commercial && b.game === 'doom2') || bases.find((b) => b.id === 'freedoom2') || bases[0];
+    const eps = g ? pwadEpisodes(e, g).map((ep) => ({ ...ep, wotd: true })) : [];
+    const camp = eps.filter((ep) => !ep.deathmatch);
+    const dm = e.multi ? eps.filter((ep) => ep.deathmatch) : [];
+    return {
+      title: 'Wad of the Day', _wads: true,
+      items: [
+        P(e.title, { center: true }),
+        P(`by ${e.author}, on ${g ? g.title : 'Doom II'}`, { center: true, color: 'gray' }),
+        GAP,
+        ...camp.map((ep) => ({ type: 'action', label: camp.length > 1 ? ep.title : 'Play', run: () => S.play(g, ep) })),
+        ...(camp.length ? [{ type: 'action', label: 'Randomizer', run: () => app.menu.push(S.skill(g, camp[0], { rando: true })) }] : []),
+        ...dm.map((ep) => ({ type: 'action', label: 'Deathmatch', run: () => S.play(g, ep) })),
+        GAP,
+        P(e.multi ? 'A new one every day. Rooms can play it too.' : 'A new one every day. Single player only: it has no deathmatch starts.', { center: true, color: 'gray' }),
+      ],
+    };
+  };
+
   return {
     // open: what picking one does (default: its episodes or skill; the Randomizer passes its own)
     iwads: (open = null, filter = () => true) => library.list({ kind: 'iwad' }).filter(filter).map((e) => {
@@ -465,6 +507,7 @@ export function libraryGames(app, S) {
       run: () => (play ? openPwad(e, play, true) : openPwad(e)),
     })),
     tab: () => ({ type: 'action', label: 'Add-ons / WADs', run: () => app.menu.push(S.wads()) }),
+    wotd: () => ({ type: 'action', label: 'Wad of the Day', run: fetchWotd }),
   };
 }
 
@@ -486,6 +529,10 @@ export function wadCredits() {
         P(`${c.licence} ${sourceHost(c.page)}`, { color: 'gray' }),
       ]),
       RULE,
+      H('Wad of the Day'),
+      P('A new SLIGE megawad every day by Simon Howard; SLIGE by David M. Chess.'),
+      P('Public domain. soulsphere.org', { color: 'gray' }),
+      RULE,
       P('Archives: idgames (Doomworld and mirrors), Sentinel\'s Playground, Romero Games (SIGIL).', { color: 'gray' }),
     ],
   };

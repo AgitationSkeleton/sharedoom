@@ -334,7 +334,7 @@ app.startGame = async (iwad, ep, skill, opts = {}) => {
   const standins = args.includes('-sdrando') && opts.rando?.standins ? app.standinSources(iwad)?.map((s) => s.file) || null : null;
   if (standins) args.push('-sdstandins');
   app.current = { iwad, files, args, ep, standins,
-    rando: args.includes('-sdrando') ? { ...opts.rando } : null, un: args.includes('-sdun') };
+    rando: args.includes('-sdrando') ? { ...opts.rando } : null, un: args.includes('-sdun'), wotd: !!ep.wotd };
   // (E1M10 / MAP33 itself: wait a little for its level; else it comes down for next time)
   // (Game > Enable Xbox Levels off: none, and the secret exits go where they always did)
   const xbox = !!settings.xboxLevels;

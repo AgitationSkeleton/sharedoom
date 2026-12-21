@@ -48,6 +48,14 @@ export function startUpstream(port) {
       return res.end('no');
     }
     if (u.pathname === '/mirror/levels/doom2/a-c/huge.txt') return stream(res, 'hugetxt');
+    if (u.pathname.startsWith('/mirror/themes/')) count('themes:' + u.pathname.slice(15));
+    if (u.pathname === '/wotd/megawad.zip') {
+      count('wotd');
+      // (a stored zip's end record alone: enough for "a zip"; the page unpacks the real one)
+      const zip = Buffer.concat([Buffer.from('PK\x05\x06'), Buffer.alloc(18)]);
+      res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': String(zip.length) });
+      return res.end(zip);
+    }
     if (u.pathname === '/mirror/ls-laR.gz') {
       count('index');
       res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Length': String(bomb.length) });
@@ -63,6 +71,7 @@ export const upstreamVars = (port) => [
   '--var', `IDGAMES_MIRRORS:http://127.0.0.1:${port}/mirror/`,
   '--var', `IDGAMES_API:http://127.0.0.1:${port}/api.php`,
   '--var', `IDGAMES_INDEX:http://127.0.0.1:${port}/mirror/`,
+  '--var', `WOTD_URL:http://127.0.0.1:${port}/wotd/megawad.zip`,
 ];
 
 // ---- the tests ----------------------------------------------------------------------------------
@@ -314,5 +323,20 @@ export async function security({ SERVER, ORIGIN, ok, sleep, everyone, upstream, 
   const bomb = await fetch(`${SERVER}/wads/search?q=zzzz`, { headers: { 'CF-Connecting-IP': ip(213) } });
   const bombJ = await bomb.json().catch(() => ({}));
   ok(upstream.hits.index === 1 && bomb.status === 502 && bombJ.error === 'upstream', 'sec: the mirror\'s file list is unpacked with a cap (a gzip bomb is refused): ' + bomb.status);
+  // themes folders (H2H-Xmas: themes/xmas) go to the mirrors like levels; other top folders never
+  await (await fetch(`${SERVER}/wads/idgames/themes/xmas/h2h-xmas`, { headers: { 'CF-Connecting-IP': ip(214) } })).text();
+  const port = await fetch(`${SERVER}/wads/idgames/source/zdoom/zdoom`, { headers: { 'CF-Connecting-IP': ip(214) } });
+  await port.text();
+  ok((upstream.hits['themes:xmas/h2h-xmas.zip'] || 0) >= 1 && port.status === 400, 'idgames themes paths are fetched, other folders refused: ' + port.status);
+  // the Wad of the Day: a zip passes, kept a while (one upstream fetch for two asks); not an open proxy
+  const wd1 = await fetch(`${SERVER}/wads/wotd`, { headers: { Origin: ORIGIN, 'CF-Connecting-IP': ip(215) } });
+  const wb1 = new Uint8Array(await wd1.arrayBuffer());
+  const wd2 = await fetch(`${SERVER}/wads/wotd`, { headers: { Origin: ORIGIN, 'CF-Connecting-IP': ip(215) } });
+  await wd2.arrayBuffer();
+  ok(wd1.status === 200 && wb1[0] === 0x50 && wb1[1] === 0x4b && wd2.status === 200 && wd1.headers.get('access-control-allow-origin') === ORIGIN,
+    'the Wad of the Day comes through as a zip: ' + wd1.status + ' ' + wb1.length + ' bytes, upstream asked ' + upstream.hits.wotd + 'x');
+  const q = await fetch(`${SERVER}/wads/wotd?url=https://evil.example/x.zip`, { headers: { 'CF-Connecting-IP': ip(216) } });
+  await q.arrayBuffer();
+  ok(q.status === 200 && Object.keys(upstream.hits).every((k) => !/evil/.test(k)), 'the Wad of the Day route takes no address from the request');
   ok((await fetch(`${SERVER}/health`)).ok, 'sec: (the server is still up)');
 }

@@ -118,7 +118,7 @@ const sha1 = (v) => (typeof v === 'string' && SHA1_RE.test(v.toLowerCase()) ? v.
 // (letters, digits, "_", "." and "-" only, no leading dot).
 const fileName = (v) => (typeof v === 'string' ? v.replace(/[^A-Za-z0-9_.-]/g, '').replace(/^\.+/, '').slice(0, 64) : '') || null;
 // An idgames file's path: the same pattern as the WAD proxy's (wads.js IDGAMES_PATH), never "..".
-const IDGAMES_PATH = /^(levels\/(doom|doom2)\/[A-Za-z0-9_\-/]+|themes\/chex\/chexdeh)$/;
+const IDGAMES_PATH = /^(levels\/(doom|doom2)|themes)\/[A-Za-z0-9_\-/]+$/;
 const idgamesPath = (v) => (typeof v === 'string' && v.length <= 160 && IDGAMES_PATH.test(v) && !v.includes('//') ? v : null);
 
 function cleanWad(w) {

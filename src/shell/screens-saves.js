@@ -110,7 +110,7 @@ export function saveScreens(app, S) {
     const c = app.current;
     if (!c || c.local || c.saver || app.netgame || !(app.state === 'game' || app.state === 'paused')) return false;
     if ((c.args || []).includes('-sdrules')) return false;      // a skirmish
-    if (c.rando || c.un) return false;                          // Randomizer, Ultra Nightmare: no saves
+    if (c.rando || c.un || c.wotd) return false;                // Randomizer, Ultra Nightmare, the Wad of the Day: no saves
     const e = app.engine;
     if (!e?.running) return false;
     const st = e.status();

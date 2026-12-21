@@ -99,7 +99,7 @@ const view = (m) => ({
   source: m.source, catalogId: m.catalogId || null, commercial: !!m.commercial, temporary: !!m.temporary,
   maps: m.maps || [], format: m.format || null, warnings: m.warnings || [], release: m.release || null,
   deathmatch: !!m.deathmatch, texts: m.texts || [], idgames: m.idgames || null, added: m.added, deh: !!m.deh,
-  alt: m.alt || null,
+  alt: m.alt || null, multi: !!m.multi,
 });
 
 function beat() { try { localStorage.setItem(BEAT_KEY + TAB, String(Date.now())); } catch { /* private mode */ } }
@@ -162,6 +162,8 @@ async function store(info, extra) {
     idgames: extra.idgames || old?.idgames || null, deh: !!info.deh, added: old?.added || Date.now(),
     temporary: false, tab: null, subscribed: !!(extra.subscribed || old?.subscribed),
     alt: (known && info.known) || old?.alt || null,
+    // (the Wad of the Day: it has co-op and deathmatch starts, so rooms may use it)
+    multi: !!(extra.multi ?? old?.multi),
   };
   if (old) {
     // a file already kept for good stays for good; a temporary one stays temporary only if asked again
@@ -194,10 +196,14 @@ async function addBytes(bytes, fileName, extra = {}) {
 
 export const library = {
   ready: () => readyP,
-  /** Stored entries. kind: 'iwad'|'pwad'; temporary (lobby-only) files only with {temporary: true}. */
-  list({ kind = null, game = null, temporary = false, subscribed = null } = {}) {
+  /**
+   * Stored entries. kind: 'iwad'|'pwad'; temporary (lobby-only) files only with {temporary: true};
+   * the Wad of the Day (its own menu entry, wotd below) only with {wotd: true}.
+   */
+  list({ kind = null, game = null, temporary = false, subscribed = null, wotd = false } = {}) {
     return [...metas.values()]
       .filter((m) => (!kind || m.kind === kind) && (!game || m.game === game) && (temporary || !m.temporary)
+        && (wotd || m.source !== 'wotd')
         && (subscribed === null || isSubscribed(m) === subscribed))
       .sort((a, b) => a.title.localeCompare(b.title)).map(view);
   },
@@ -564,6 +570,32 @@ const idgamesUrl = (path, query = '') => {
   return `${serverRoot()}/wads/idgames/${path}${query}`;
 };
 
+// ---- the Wad of the Day --------------------------------------------------------------
+
+/**
+ * Simon Howard's daily SLIGE megawad (soulsphere.org/hacks/slige/, public domain): 32 new levels for
+ * Doom II every day, through the server (GET /wads/wotd). Fetched again each time it is picked; the
+ * new one replaces the last in the library. Never saved, never in the add-on lists.
+ */
+export const wotd = {
+  /** The current one in the library, or null. */
+  current: () => library.list({ kind: 'pwad', wotd: true }).find((e) => e.source === 'wotd') || null,
+  /** Download today's, replacing the last. Resolves the library entry (multi: rooms may use it). */
+  async fetch({ onProgress = null } = {}) {
+    await readyP;
+    const raw = await download(`${serverRoot()}/wads/wotd`, onProgress);
+    const f = await gameFile(raw, 'megawad.wad');
+    const info = await identify(f.bytes, 'MEGAWAD.WAD');
+    if (info.kind !== 'pwad' || !info.maps.length) throw userError('format', 'Today\'s Wad of the Day has no levels.');
+    const text = (f.texts || []).map((t) => t.text).join('\n');
+    const field = (k) => (new RegExp(`^\\s*${k}\\s*:\\s*(.+)$`, 'mi').exec(text)?.[1] || '').trim();
+    for (const m of [...metas.values()]) if (m.source === 'wotd' && m.sha1 !== info.sha1) await removeStored(m.sha1);
+    const title = field('Title').slice(0, 40) || 'Wad of the Day';
+    return store(info, { source: 'wotd', title, author: field('Author').slice(0, 40) || 'Simon Howard (SLIGE)',
+      texts: f.texts || [], multi: !!info.multiStarts });
+  },
+};
+
 export const idgames = {
   /**
    * Search the idgames archive's Doom and Doom II level folders (vanilla
@@ -577,7 +609,7 @@ export const idgames = {
     if (r.status === 429) throw userError('rate', 'Too many searches: wait a minute.');
     if (!r.ok) throw userError('search', 'The search did not work. Try again later.');
     const j = await r.json();
-    return (j.results || []).map((x) => ({ ...x, game: /levels\/doom2\//.test(x.dir || x.path) ? 'doom2' : 'doom' }));
+    return (j.results || []).map((x) => ({ ...x, game: x.game || (/levels\/doom2\//.test(x.dir || x.path) ? 'doom2' : 'doom') }));
   },
   /**
    * The metadata index of the idgames level folders (server/data/idgames-meta.bin through
@@ -650,7 +682,8 @@ function card(row, fields) {
   const c = {
     path: r.path, filename, title: r.title || filename, author: r.author || '', description: r.description || '',
     date: r.date || '', year: (r.date || '').slice(0, 4), size: r.size || 0, engine: r.engine || '',
-    game: /^levels\/doom2\//.test(r.path) ? 'doom2' : 'doom', deathmatch: /\/deathmatch(\/|$)/.test(r.path),
+    // (the themes folders do not say: the index has it from the text file)
+    game: r.game || (/^levels\/doom2\//.test(r.path) ? 'doom2' : 'doom'), deathmatch: /\/deathmatch(\/|$)/.test(r.path),
     rating: r.rating ?? null, votes: r.votes ?? null,
   };
   c.hay = `${filename} ${c.title} ${c.author} ${c.description}`.toLowerCase();

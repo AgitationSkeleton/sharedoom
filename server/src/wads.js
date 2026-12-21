@@ -2,8 +2,9 @@
 // browser fetches through here. This is not an open proxy: it fetches only
 //   - curated catalog files (src/wads/catalog.json), by catalog id, from their
 //     listed idgames path or direct source (e.g. SIGIL from romero.com);
-//   - idgames files under levels/doom/ and levels/doom2/ (and the catalog's
-//     helper files), from the idgames mirrors below;
+//   - idgames files under levels/doom/, levels/doom2/ and themes/ (and the
+//     catalog's helper files), from the idgames mirrors below;
+//   - the Wad of the Day: soulsphere.org's daily SLIGE megawad (public domain);
 //   - idgames search results (the idgames API, else a search of a mirror's
 //     file list).
 // Every reply is capped in size; requests are rate-limited per IP (per
@@ -11,9 +12,10 @@
 //
 //   GET /wads/catalog/<id>            the file (a zip from idgames, or a bare WAD)
 //   GET /wads/idgames/<path>[?txt=1]  an idgames zip (or its text file); path like levels/doom2/deathmatch/d-f/dwango8
+//   GET /wads/wotd                    today's Wad of the Day (soulsphere.org/hacks/slige/megawad.zip), a zip
 //   GET /wads/search?q=<words>        { results: [{ path, filename, dir, title, author, size, date }], via }
-//   GET /wads/idgames/index           the idgames metadata index (gzipped JSON, ~8,700 vanilla level files:
-//                                     path, title, author, description, date, size, advanced-engine line),
+//   GET /wads/idgames/index           the idgames metadata index (gzipped JSON, ~9,100 vanilla level and theme files:
+//                                     path, title, author, description, date, size, advanced-engine line, game),
 //                                     made by tools/gen_idgames_index.py from a mirror's file list and text
 //                                     files. Doomworld's idgames API (the only source of ratings and votes)
 //                                     answers servers and cross-origin pages with a bot check, so the index
@@ -36,7 +38,11 @@ const HOSTS = new Set(['www.gamers.org', 'youfailit.net', 'ftpmirror1.infania.ne
   // SIGIL and SIGIL II: Romero Games' own download links, which redirect to its Squarespace file host
   'romero.com', 'static1.squarespace.com',
   // the Xbox levels (Sewers, Betray): ClassicDOOM.com's xboxspec.zip, passed through, never kept
-  'classicdoom.com', 'www.classicdoom.com']);
+  'classicdoom.com', 'www.classicdoom.com',
+  // the Wad of the Day: Simon Howard's daily SLIGE megawad
+  'soulsphere.org']);
+const WOTD_URL = 'https://soulsphere.org/hacks/slige/megawad.zip';
+const WOTD_TTL = 15 * 60;          // (a new one each day: kept a quarter of an hour, so a busy hour asks soulsphere.org a few times)
 const UA = 'ShareDoom-server (WAD fetcher for the ShareDoom browser game)';
 const INDEX_TTL = 24 * 3600;
 // What is read into memory, at most: an idgames text file (the reply has 200,000 characters of
@@ -52,7 +58,7 @@ const allowed = (env, url) => {
   try {
     const u = new URL(url);
     if (HOSTS.has(u.host)) return u.protocol === 'https:';
-    return [...mirrors(env), env.IDGAMES_API, env.IDGAMES_INDEX].filter(Boolean).some((m) => new URL(m).host === u.host);
+    return [...mirrors(env), env.IDGAMES_API, env.IDGAMES_INDEX, env.WOTD_URL].filter(Boolean).some((m) => new URL(m).host === u.host);
   } catch { return false; }
 };
 
@@ -165,9 +171,35 @@ async function catalogFile(request, env, id) {
   return json(env, request, { error: 'upstream', message: 'No source has this WAD right now. Try again later.' }, 502);
 }
 
+// ---- /wads/wotd ------------------------------------------------------------------------
+
+// Today's Wad of the Day: the zip as soulsphere.org has it (public domain). The page checks it is a
+// WAD; kept a short while only, so each day's comes through.
+async function wotdFile(request, env) {
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  const key = new Request('https://sharedoom-cache.invalid/wads/wotd');
+  const hit = cache && await cache.match(key);
+  if (hit) {
+    const bytes = new Uint8Array(await hit.arrayBuffer());
+    return new Response(bytes, { headers: { ...fileHeaders(env, request, 'application/zip', bytes.length, 'megawad.zip'), 'Cache-Control': 'no-store' } });
+  }
+  if (limited(request, 'wotd', 10)) return json(env, request, { error: 'rate', message: 'Too many downloads: try again in a minute.' }, 429);
+  let r;
+  try { r = await upstream(env, env.WOTD_URL || WOTD_URL); } catch { r = null; }
+  let bytes = null;
+  if (r) { try { bytes = await readCapped(r, 16 * 1024 * 1024); } catch { bytes = null; } }
+  if (!bytes || bytes.length < 22 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
+    return json(env, request, { error: 'upstream', message: 'The Wad of the Day cannot be fetched right now. Try again later.' }, 502);
+  }
+  if (cache) {
+    try { await cache.put(key, new Response(bytes, { headers: { 'Content-Type': 'application/zip', 'Cache-Control': `public, max-age=${WOTD_TTL}` } })); } catch { /* best effort */ }
+  }
+  return new Response(bytes, { headers: { ...fileHeaders(env, request, 'application/zip', bytes.length, 'megawad.zip'), 'Cache-Control': 'no-store' } });
+}
+
 // ---- /wads/idgames/<path> -----------------------------------------------------------
 
-const IDGAMES_PATH = /^(levels\/(doom|doom2)\/[A-Za-z0-9_\-/]+|themes\/chex\/chexdeh)$/;
+const IDGAMES_PATH = /^(levels\/(doom|doom2)|themes)\/[A-Za-z0-9_\-/]+$/;
 
 async function idgamesFile(request, env, path, txt) {
   if (path === null) return json(env, request, { error: 'path', message: 'Not a file path.' }, 400);
@@ -199,7 +231,11 @@ async function idgamesFile(request, env, path, txt) {
 
 // ---- /wads/search -------------------------------------------------------------------
 
-const vanilla = (dir) => /^levels\/(doom|doom2)\//.test(dir) && !/\/Ports(\/|$)/i.test(dir);
+// (themes: Doom's theme sets; not the adult and prank folders, Hacx (its own IWAD) or TeamTNT's Boom
+// releases: tools/gen_idgames_index.py THEMES_OUT, the same list)
+const THEMES_OUT = /^themes\/(x-rated|terrywads|hacx|TeamTNT\/boom)(\/|$)/i;
+const vanilla = (dir) => (/^levels\/(doom|doom2)\//.test(dir) && !/\/Ports(\/|$)/i.test(dir))
+  || (/^themes\//.test(dir) && !THEMES_OUT.test(dir));
 
 async function apiJson(env, query) {
   const base = env.IDGAMES_API || API;
@@ -237,7 +273,8 @@ async function levelIndex(env) {
   if (indexMemo && Date.now() - indexMemo.at < INDEX_TTL * 1000) return indexMemo.list;
   const src = env.IDGAMES_INDEX || mirrors(env)[0];
   const cache = typeof caches !== 'undefined' ? caches.default : null;
-  const key = new Request(`https://sharedoom-cache.invalid/wads/index/${encodeURIComponent(src)}`);
+  // (v2: with the themes folders)
+  const key = new Request(`https://sharedoom-cache.invalid/wads/index-v2/${encodeURIComponent(src)}`);
   const hit = cache && await cache.match(key);
   let list = hit ? await hit.json() : null;
   if (!list) {
@@ -294,6 +331,7 @@ export async function handleWads(request, env, url) {
   if (request.method !== 'GET') return json(env, request, { error: 'method' }, 405);
   const p = url.pathname;
   if (p === '/wads/search') return search(request, env, url);
+  if (p === '/wads/wotd') return wotdFile(request, env);
   if (p === '/wads/catalog') return json(env, request, { entries: catalog.entries.map(({ id, title, file, sha1, size, base }) => ({ id, title, file, sha1, size, base })) });
   if (p.startsWith('/wads/catalog/')) return catalogFile(request, env, decoded(p.slice(14)));
   if (p === '/wads/idgames/index') {

@@ -68,6 +68,7 @@ export function screens(app) {
       })),
       { type: 'gap' },
       { type: 'action', label: 'Add-ons', run: () => app.menu.push(S.addons()) },
+      lib.wotd(),
       { type: 'action', label: 'Randomizer', run: () => app.menu.push(S.rando()) },
       saves.loadItem(),
     ],
@@ -247,7 +248,7 @@ export function screens(app) {
   // restarts; a game has to be reloaded (saved and loaded again with the new WADs; a skirmish or
   // splitscreen game, which cannot be saved, starts its map again), so it asks first; and a
   // network game, where every player must load the same WADs, cannot change them at all.
-  const wadsLocked = () => !!app.netgame || !!app.current?.rando || !!app.current?.un;   // (no saves to reload with)
+  const wadsLocked = () => !!app.netgame || !!app.current?.rando || !!app.current?.un || !!app.current?.wotd;   // (no saves to reload with)
   const changeWads = (patch) => {
     const inGame = (app.state === 'game' || app.state === 'paused') && !!app.current;
     if (!inGame) { update(patch); app.swapAssets(); if (settings.theme === 'auto') app.applyTheme(); return; }

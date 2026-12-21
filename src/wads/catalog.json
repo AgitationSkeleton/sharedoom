@@ -2275,6 +2275,168 @@
       "preview": "src/wads/previews/d2twid.json"
     },
     {
+      "id": "h2h-xmas",
+      "file": "H2H-XMAS.WAD",
+      "sha1": "b4895cec69d1deb5bfee1a320ffeed3893bc5789",
+      "size": 4794228,
+      "kind": "pwad",
+      "base": "doom2",
+      "deathmatch": false,
+      "maps": [
+        [
+          1,
+          "MAP01"
+        ],
+        [
+          2,
+          "MAP02"
+        ],
+        [
+          3,
+          "MAP03"
+        ],
+        [
+          4,
+          "MAP04"
+        ],
+        [
+          5,
+          "MAP05"
+        ],
+        [
+          6,
+          "MAP06"
+        ],
+        [
+          7,
+          "MAP07"
+        ],
+        [
+          8,
+          "MAP08"
+        ],
+        [
+          9,
+          "MAP09"
+        ],
+        [
+          10,
+          "MAP10"
+        ],
+        [
+          11,
+          "MAP11"
+        ],
+        [
+          12,
+          "MAP12"
+        ],
+        [
+          13,
+          "MAP13"
+        ],
+        [
+          14,
+          "MAP14"
+        ],
+        [
+          15,
+          "MAP15"
+        ],
+        [
+          16,
+          "MAP16"
+        ],
+        [
+          17,
+          "MAP17"
+        ],
+        [
+          18,
+          "MAP18"
+        ],
+        [
+          19,
+          "MAP19"
+        ],
+        [
+          20,
+          "MAP20"
+        ],
+        [
+          21,
+          "MAP21"
+        ],
+        [
+          22,
+          "MAP22"
+        ],
+        [
+          23,
+          "MAP23"
+        ],
+        [
+          24,
+          "MAP24"
+        ],
+        [
+          25,
+          "MAP25"
+        ],
+        [
+          26,
+          "MAP26"
+        ],
+        [
+          27,
+          "MAP27"
+        ],
+        [
+          28,
+          "MAP28"
+        ],
+        [
+          29,
+          "MAP29"
+        ],
+        [
+          30,
+          "MAP30"
+        ],
+        [
+          31,
+          "MAP31"
+        ],
+        [
+          32,
+          "MAP32"
+        ]
+      ],
+      "title": "H2H-Xmas",
+      "authors": [
+        "H2H Gaming Network",
+        "Joe Wilcox",
+        "Eric Spry",
+        "Pavel Hodek",
+        "Dave Swift",
+        "Zack Lawson",
+        "the H2HMud Wad Team"
+      ],
+      "year": "1995",
+      "sources": [],
+      "page": "https://www.doomworld.com/idgames/themes/xmas/h2h-xmas",
+      "idgames": {
+        "path": "themes/xmas/h2h-xmas",
+        "member": "H2H-XMAS.WAD",
+        "zipSize": 1942907
+      },
+      "licence": "On idgames. Free to share as the whole archive, unmodified, with its text file; not on commercial CD-ROMs without permission.",
+      "text": "",
+      "notes": "32 Christmas levels for Doom II with new textures, sprites and music: Santa saves Christmas. Single player, co-op and deathmatch.",
+      "mapTitles": "none in its text file: MAPxx",
+      "preview": "src/wads/previews/h2h-xmas.json"
+    },
+    {
       "id": "pl2",
       "file": "PL2.WAD",
       "sha1": "4ef41ba4b3c0d39d79fc592b2b258765bca36657",

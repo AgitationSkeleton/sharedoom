@@ -99,8 +99,8 @@ cheats, saves or loads don't count.
 The WADs screen works like a workshop:
 
 - **Curated:** add-ons whose terms allow sharing, such as Back to Saturn X, SIGIL and SIGIL II,
-  Doom the Way id Did, Plutonia 2, Green War and the DWANGO packs.
-- **idgames:** search the idgames archive.
+  Doom the Way id Did, Plutonia 2, H2H-Xmas, Green War and the DWANGO packs.
+- **idgames:** search the idgames archive's Doom and Doom II levels and its themes folders.
 - **Subscribed:** what you've subscribed to. Subscribing downloads a WAD once and keeps it.
 - **My WADs:** IWADs and PWADs you added from your own files.
 
@@ -110,6 +110,9 @@ Downloaded WADs stay in the browser.
   their secret exits in E1M1 and MAP02 or from a room's map list, fetched from ClassicDOOM.com
   on their own. On the shareware, Sewers' episode 3 art comes from Freedoom: Phase 1.
   Game > Enable Xbox Levels turns them off; deathmatch never goes on to them.
+- **Wad of the Day:** Singleplayer > Wad of the Day plays today's megawad from Simon Howard's
+  [automatic SLIGE megawad](https://soulsphere.org/hacks/slige/) (public domain), fetched fresh
+  each time: 32 new Doom II levels every day, with the Randomizer too. It is never saved.
 - **No Rest for the Living and the Master Levels:** add your own nerve.wad or Master Levels WADs
   and they play as Doom II episodes. They are never sent to other players.
 
