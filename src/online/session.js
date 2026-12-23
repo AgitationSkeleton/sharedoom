@@ -97,6 +97,7 @@ export function netArgs(game, { host, slots, me, dropin, code = '' }) {
   a.push('-sdme', me.join(','));
   if (dropin) a.push('-sdjoin');
   if (standinsFor(game)) a.push('-sdstandins');
+  if (rules.lagcomp === 0) a.push('-sdunlagged', '0');   // (Lag compensation: on unless the room says off)
   return a;
 }
 
@@ -117,6 +118,19 @@ export class NetSession {
     // A hidden page gets no animation frames: the engine's online loop runs from a timer then,
     // so the host's game goes on for everyone and a hidden member keeps up.
     setInterval(() => this.pump(), 200);
+    // Between frames, a visible page's engine makes (host) or sends (member) what is due at once
+    // instead of at the next frame (sharedoom_online_tick).
+    setInterval(() => this.tick(), 4);
+  }
+
+  tick() {
+    const eng = this.engine;
+    if (!this.playing || document.hidden || !eng?.running || !eng.mod._sharedoom_online_tick) return;
+    try {
+      eng.mod._sharedoom_online_tick();
+    } catch (e) {
+      if (e !== 'unwind' && e?.name !== 'ExitStatus') console.warn(e);
+    }
   }
 
   pump() {

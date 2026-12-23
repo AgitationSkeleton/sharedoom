@@ -305,7 +305,7 @@ export function lobbyScreen(L) {
     // (rules the room has not sent show their defaults, never "?")
     const rules = () => ({ ...RULE_DEFAULTS, ...(shown().rules || {}), mode: RULE_MODE[shown().mode] || 'coop' });
     const change = (patch) => L.setGame({ ...L.draft(), rules: { ...L.draft().rules, ...patch } });
-    for (const it of rulesItems(rules, change, { mode: false, maxBots: 0 })) {
+    for (const it of rulesItems(rules, change, { mode: false, maxBots: 0, online: true })) {
       if (it.type === 'choice') items.push({ ...it, type: 'dropdown', readonly: ro });
       else if (it.type === 'heading') items.push(it);
       else items.push({ ...it, readonly: ro });

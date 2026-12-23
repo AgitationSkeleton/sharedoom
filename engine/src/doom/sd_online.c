@@ -37,14 +37,23 @@
 //   it has and goes on making them from there (sharedoom_online_promote);
 //   the others say hello to it again (sharedoom_online_newhost), and anyone
 //   who ends up out of step asks it for a snapshot as usual.
-// * A member plays the host's tics on its own steady clock, a tic or two
-//   behind what has arrived, so a connection's jitter does not show as
-//   stutter; the camera's smoothing follows that clock (I_FracTicHook). It
+// * A member plays the host's tics on its own steady clock, as far behind
+//   what has arrived as the connection's worst lateness of the last half
+//   minute needs (ArrivalNote), so its jitter and hiccups do not show as
+//   stutter or holds; the camera's
+//   smoothing follows that clock (I_FracTicHook). It
 //   draws its own moves at once: for each frame, the ticcmds it has sent that
 //   the host has not used yet (the count in each tic says which) are run on
 //   its own player, for movement only (no pickups, lines or sounds), the
 //   frame is drawn, and everything is put back exactly as it was, links and
 //   all (SD_PredictBegin/End), so the game itself never sees it.
+// * Unlagged hits (as Zandronum's sv_unlagged): each ticcmd a member sends
+//   says which moment of the game it had on screen (ticcmd_t.inventory), and
+//   a player's hitscan or melee attack runs with the other players put back
+//   where that moment had them, on every node alike (SD_UnlagBegin).
+// * Between frames the shell calls sharedoom_online_tick: the host makes each
+//   tic when it is due and a member sends its ticcmds when they are built,
+//   not at the next animation frame.
 //
 // Packets (all integers little endian):
 //   'H' hello  node -> host  [nlocal][joining][wad sha1 x20][deh sha1 x20][nonce u32]
@@ -58,7 +67,8 @@
 //   'S' snap   host -> node  [tic u32][total u32][offset u32][bytes]
 //   'X' reject host -> node  [text] (other WADs)
 // Engine arguments: -sdnet host|join, -sdslots 4 chars of h/b/e (the slots
-// at the start), -sdme 2,3 (this node's local slots), -sdjoin (drop-in).
+// at the start), -sdme 2,3 (this node's local slots), -sdjoin (drop-in),
+// -sdunlagged 0 (the room's Lag compensation off).
 //
 
 #ifdef __EMSCRIPTEN__
@@ -69,6 +79,7 @@
 #include <math.h>
 #include <emscripten.h>
 
+#include "crispy.h"
 #include "doomdef.h"
 #include "doomstat.h"
 #include "d_loop.h"
@@ -104,10 +115,11 @@
 boolean sd_online = false;
 
 enum { SLOT_EMPTY, SLOT_HUMAN, SLOT_BOT };
-enum { EV_HUMAN = 1, EV_BOT = 2, EV_EMPTY = 3 };
+enum { EV_HUMAN = 1, EV_BOT = 2, EV_EMPTY = 3, EV_TDUEL = 4, EV_TPOSX = 5, EV_TPOSY = 6 };   // (EV_T*: tests)
 enum { PK_HELLO = 'H', PK_CMDS = 'C', PK_TIC = 'T', PK_SNAP = 'S', PK_REJECT = 'X' };
 
 #define CMDSIZE      ((int) sizeof(ticcmd_t))
+#define UNLAG_FLAG   0x40000000  // ticcmd.inventory: a moment of the game seen is in it (unlagged)
 #define QLEN         64          // ticcmds queued per member's local player
 #define TICQ         2048        // tics a member keeps waiting to run (grows ...)
 #define TICQ_MAX     65536       // (... to about half an hour)
@@ -141,6 +153,7 @@ typedef struct
     ticcmd_t last;
     unsigned taken;     // ticcmds used (or dropped) since the node's hello
     int minlen, pops;   // the fewest waiting over the last second (QPop)
+    int late;           // tics in a row with no ticcmd waiting (QPop)
 } cmdq_t;
 
 typedef struct
@@ -190,9 +203,10 @@ static char rejected[200];
 static double playpos = 1.0;     // how far through the tic on screen (1: the next is due)
 static double playtarget = 1.0;  // tics kept in hand against the connection's jitter
 static double playlevel = -100;  // tics in hand, smoothed
-static int playms = -1, stallms = -100000, calmms;
-#define PLAY_CATCHUP  TICRATE    // more than this in hand: run them at once
-#define PLAY_MAXHAND  8.0
+static double playms = -1;         // (ms, emscripten_get_now: whole ms made the others' drawn speed shake)
+static int stalls;
+#define PLAY_CATCHUP  (3 * TICRATE)  // more than this in hand: run them at once
+#define PLAY_MAXHAND  18.0     // (about half a second)
 
 // own moves ahead of the host (SD_PredictBegin): the keyboard player's last
 // 256 ticcmds sent, and the host's count of them used
@@ -250,6 +264,12 @@ static void Sha(void)
 static void OnlineRunTics(void);
 static void OnlineRecv(int peer, const byte *data, int len);
 static fixed_t ClientFracTic(void);
+static void UnlagRecord(void);
+static void ArrivalReset(void);
+static void UnlagClear(void);
+static int UnlagViewMoment(void);
+extern int sd_unlagged;
+void P_SetPsprite(player_t *player, int position, statenum_t stnum);
 
 void SD_OnlineFromArgs(void)
 {
@@ -307,6 +327,12 @@ void SD_OnlineFromArgs(void)
     {
         sd_local.build = SD_BuildLocalTiccmd;
     }
+
+    // the room's Lag compensation rule (unlagged hits; only the host's counts: it puts the
+    // moments in its tics or not)
+    i = M_CheckParmWithArgs("-sdunlagged", 1);
+    if (i > 0)
+        sd_unlagged = atoi(myargv[i + 1]) != 0;
 
     ticq_cap = TICQ;
     ticq = calloc(ticq_cap, sizeof(ticmsg_t));
@@ -382,10 +408,68 @@ static void FreshSpawn(int s, boolean bot, boolean resetfrags)
     SD_BotSetSlot(s, bot);
 }
 
+// Tests (sharedoom_online_test_duel): a set piece in the game itself, the same on every node.
+// EV_TPOSX/Y carry a spot (16 bits in the slot and flags bytes); EV_TDUEL puts player s there
+// facing east with a super shotgun and shells, and player (flags & 3) (flags >> 2) * 32 units
+// east of it, facing it, with 10000 health so it lives through every hit.
+static int testx, testy;
+
+static void TestPlace(player_t *p, fixed_t x, fixed_t y, angle_t an)
+{
+    mobj_t *mo = p->mo;
+
+    if (!mo)
+        return;
+    // (put there without P_TeleportMove: the other player may still stand on the spot, and
+    // a telefrag would end the test)
+    P_UnsetThingPosition(mo);
+    mo->x = x;
+    mo->y = y;
+    P_SetThingPosition(mo);
+    mo->floorz = mo->subsector->sector->floorheight;
+    mo->ceilingz = mo->subsector->sector->ceilingheight;
+    mo->z = mo->floorz;
+    mo->momx = mo->momy = mo->momz = 0;
+    mo->angle = an;
+    mo->reactiontime = 0;
+    mo->oldx = mo->x;
+    mo->oldy = mo->y;
+    mo->oldz = mo->z;
+    mo->oldangle = mo->angle;
+}
+
+static void TestDuel(int s, int flags)
+{
+    player_t *sh = &players[s], *tg = &players[flags & 3];
+    fixed_t x = testx << FRACBITS, y = testy << FRACBITS;
+
+    if (!playeringame[s] || !playeringame[flags & 3] || !sh->mo || !tg->mo || sh == tg || gamestate != GS_LEVEL)
+        return;
+    TestPlace(sh, x, y, 0);
+    TestPlace(tg, x + ((flags >> 2) * 32 << FRACBITS), y, ANG180);
+    sh->health = sh->mo->health = 100;
+    sh->weaponowned[wp_supershotgun] = true;
+    sh->ammo[am_shell] = sh->maxammo[am_shell];
+    sh->readyweapon = wp_supershotgun;
+    sh->pendingweapon = wp_nochange;
+    P_SetPsprite(sh, ps_weapon, weaponinfo[wp_supershotgun].readystate);
+    P_SetPsprite(sh, ps_flash, S_NULL);
+    tg->health = tg->mo->health = 10000;
+}
+
 static void ApplyEvent(int kind, int s, int flags)
 {
     player_t *p;
 
+    if (kind == EV_TPOSX || kind == EV_TPOSY)
+    {
+        int v = (short) ((s & 255) | ((flags & 255) << 8));
+        if (kind == EV_TPOSX)
+            testx = v;
+        else
+            testy = v;
+        return;
+    }
     if (s < 0 || s >= MAXPLAYERS)
     {
         return;
@@ -396,6 +480,9 @@ static void ApplyEvent(int kind, int s, int flags)
         case EV_HUMAN:
         case EV_BOT:
             FreshSpawn(s, kind == EV_BOT, flags & 1);
+            break;
+        case EV_TDUEL:
+            TestDuel(s, flags);
             break;
         case EV_EMPTY:
             if (p->mo)
@@ -479,6 +566,7 @@ static void RunOneTic(ticcmd_t *cmds)
     D_LoopInterface()->RunTic(cmds, ingame);
     gametic++;
     ticsrun++;
+    UnlagRecord();
 }
 
 // The ticcmds of this node's local players for the next tic.
@@ -545,6 +633,8 @@ static void QMerge(cmdq_t *q, ticcmd_t *c)
 
     c->angleturn += d.angleturn;
     c->lookdir += d.lookdir;
+    if (d.inventory)
+        c->inventory = d.inventory;     // (unlagged: the later of the two moments seen)
     c->forwardmove = d.forwardmove;
     c->sidemove = d.sidemove;
     if (d.buttons & BT_CHANGE)
@@ -560,11 +650,13 @@ static void QMerge(cmdq_t *q, ticcmd_t *c)
 
 // The next ticcmd of a member's player. Late: keep moving as before, but no
 // turn and no new presses. A few waiting are a cushion against the
-// connection's jitter; a cushion that has not been used for a second shrinks
-// by one (a merge), so it stays as small as the connection allows. Merges
-// are rare on purpose: each makes the member's own drawn moves (which assume
-// one tic per ticcmd) jump back a step. Far behind (a hidden page): down to
-// two at once.
+// connection's jitter; a cushion that has not been used for two seconds
+// shrinks by one (a merge), so it stays as small as the connection allows
+// without running dry at each ordinary hiccup (a member that runs dry stops
+// turning for a tic on everyone's screen). Merges are few on purpose: each
+// makes the member's own drawn moves (which assume one tic per ticcmd) jump
+// back a step (faded out: SD_PredictBegin). Far behind (a hidden page): down
+// to two at once.
 #define QCUSHION_MAX 12
 static ticcmd_t QPop(cmdq_t *q)
 {
@@ -578,8 +670,13 @@ static ticcmd_t QPop(cmdq_t *q)
         c.lookfly = 0;
         c.arti = 0;
         c.buttons &= BT_ATTACK | BT_USE;
+        // (unlagged: the member's picture went on a tic for every tic its ticcmd is late)
+        q->late++;
+        if (c.inventory & UNLAG_FLAG)
+            c.inventory = UNLAG_FLAG | ((c.inventory + q->late * 256) & (UNLAG_FLAG - 1));
         return c;
     }
+    q->late = 0;
     c = QTake(q);
     if (q->len > QCUSHION_MAX)
     {
@@ -588,7 +685,7 @@ static ticcmd_t QPop(cmdq_t *q)
     }
     if (q->pops == 0 || q->len < q->minlen)
         q->minlen = q->len;
-    if (++q->pops >= TICRATE)
+    if (++q->pops >= 2 * TICRATE)
     {
         if (q->minlen >= 2 && q->len >= 1)
             QMerge(q, &c);
@@ -768,6 +865,8 @@ static int ThinkerClass(thinker_t *th)
 }
 
 #define SNAP_MAGIC 0x4e4f4453   // "SDON"
+static void UnlagWrite(buf_t *b);
+static void UnlagRead(rd_t *r);
 
 static void WriteExtra(buf_t *b)
 {
@@ -876,6 +975,7 @@ static void WriteExtra(buf_t *b)
         BInt(b, MobjIndex(sectors[i].soundtarget));
         BInt(b, sectors[i].soundtraversed);
     }
+    UnlagWrite(b);
     BInt(b, SNAP_MAGIC);
 }
 
@@ -1170,6 +1270,7 @@ static boolean LoadSnapshot(const byte *data, int total)
         sectors[i].soundtarget = MobjAt(RInt(&r));
         sectors[i].soundtraversed = RInt(&r);
     }
+    UnlagRead(&r);
     if (RInt(&r) != SNAP_MAGIC || r.bad)
         return false;
 
@@ -1185,6 +1286,8 @@ static boolean LoadSnapshot(const byte *data, int total)
 }
 
 // ---- the host's tic ----------------------------------------------------------
+
+static int testduel[5];     // (tests: sharedoom_online_test_duel)
 
 static void HostTic(void)
 {
@@ -1241,6 +1344,21 @@ static void HostTic(void)
             }
         }
     }
+    if (testduel[0] && gamestate == GS_LEVEL && gameaction == ga_nothing && nev + 2 <= MAXEV)
+    {
+        // (tests: the spot this tic, the set piece the next)
+        if (testduel[0] == 2)
+        {
+            ev[nev][0] = EV_TPOSX; ev[nev][1] = testduel[3] & 255; ev[nev][2] = (testduel[3] >> 8) & 255; nev++;
+            ev[nev][0] = EV_TPOSY; ev[nev][1] = testduel[4] & 255; ev[nev][2] = (testduel[4] >> 8) & 255; nev++;
+            testduel[0] = 1;
+        }
+        else
+        {
+            ev[nev][0] = EV_TDUEL; ev[nev][1] = testduel[1]; ev[nev][2] = testduel[2]; nev++;
+            testduel[0] = 0;
+        }
+    }
     for (i = 0; i < nev; i++)
     {
         ApplyEvent(ev[i][0], ev[i][1], ev[i][2]);
@@ -1252,6 +1370,8 @@ static void HostTic(void)
         if (playeringame[s] && !sd_isbot[s])
         {
             cmds[s] = QPop(&netnodes[simpeer[s] & 255].q[simlocal[s] & 3]);
+            if (!sd_unlagged || simpeer[s] == 0)
+                cmds[s].inventory = 0;      // (unlagged off; the host's own players see the game as it is)
             mask |= 1 << s;
         }
     }
@@ -1390,6 +1510,11 @@ static void SendCmds(int now)
     for (i = 0; i < k; i++)
     {
         BuildLocal(mine);
+        {
+            int j, moment = UnlagViewMoment();     // (unlagged hits: what was on screen)
+            for (j = 0; j < sd_local.count; j++)
+                mine[j].inventory = moment;
+        }
         sentcmd[sentcount++ & 255] = mine[0];
         memcpy(pkt + len, mine, sd_local.count * CMDSIZE);
         len += sd_local.count * CMDSIZE;
@@ -1411,6 +1536,7 @@ static void Resync(void)
     usedcount = -1;
     nshotsnd = 0;
     playms = -1;
+    ArrivalReset();
     free(snap);
     snap = NULL;
     snapready = false;
@@ -1468,14 +1594,66 @@ static int ClientRunTics(int max)
     return n;
 }
 
+// How unevenly the tics come (ClientPlay's buffer). Each tic's time of arrival against the
+// steady clock it was made on (gametic / 35 s): the earliest of the last half minute is how
+// fast the connection can be; every other is that late. The buffer covers the lateness of
+// anything that happened at least ARR_RANK times in that half minute (the connection's
+// hiccups, lost TCP segments: stops of up to ARR_OUTAGE), so ordinary hiccups never hold the
+// picture: the others are a steady moment later instead (the user's call: steady extra delay,
+// no pauses). A one-off (a slow frame of the host's, a stop of a second) holds once and does
+// not leave everyone half a second late for the next half minute. It grows at once and
+// shrinks only slowly once the connection has stayed calm (ClientPlay).
+// Before, the buffer grew by half a tic at each stall (a hold each time) and shrank by a
+// quarter every 5 calm seconds.
+#define ARR_N      1024             // tics (29 s)
+#define ARR_OUTAGE 500.0            // ms: later than this is a stop of the connection (held)
+#define ARR_RANK   10               // the 10th worst of 1024 tics
+static double arr_off[ARR_N];
+static int arr_n, arr_i;
+static double arr_late = 0;         // ms (status: the buffer's reason)
+
+static void ArrivalNote(int tic)
+{
+    double off = emscripten_get_now() - tic * (1000.0 / TICRATE);
+    double base, worst[ARR_RANK];
+    int i, k;
+
+    arr_off[arr_i] = off;
+    arr_i = (arr_i + 1) % ARR_N;
+    if (arr_n < ARR_N)
+        arr_n++;
+    base = arr_off[0];
+    for (i = 1; i < arr_n; i++)
+        if (arr_off[i] < base)
+            base = arr_off[i];
+    for (k = 0; k < ARR_RANK; k++)
+        worst[k] = 0;
+    for (i = 0; i < arr_n; i++)
+    {
+        double l = arr_off[i] - base;
+        if (l > ARR_OUTAGE || l <= worst[ARR_RANK - 1])
+            continue;
+        for (k = ARR_RANK - 1; k > 0 && l > worst[k - 1]; k--)
+            worst[k] = worst[k - 1];
+        worst[k] = l;
+    }
+    arr_late = arr_n < 4 * ARR_RANK ? worst[0] : worst[ARR_RANK - 1];
+}
+
+static void ArrivalReset(void)
+{
+    arr_n = arr_i = 0;
+    arr_late = 0;
+}
+
 // Play the tics that have come on a steady clock. Tics come over the room's relay unevenly
 // (in pairs, late, early); run as they come, the picture would stutter, and the camera's
 // smoothing, which goes by this clock, would jump back and forth. Keep about playtarget tics
-// in hand: a little faster when more have piled up, a little slower when few are left, and
-// more in hand after running dry. After a stall-free while, keep fewer again.
+// in hand, as many as the connection's lateness needs (ArrivalNote) and no more: a little
+// faster when more have piled up, a little slower when few are left.
 static void ClientPlay(void)
 {
-    int ms = I_GetTimeMS();
+    double ms = emscripten_get_now();
     double dt, level, speed;
 
     if (pumping || playms < 0 || ticq_len > PLAY_CATCHUP)
@@ -1486,18 +1664,42 @@ static void ClientPlay(void)
         playms = ms;
         playpos = 1.0;
         playlevel = -100;
-        calmms = ms;
         return;
     }
     dt = (ms - playms) * (TICRATE / 1000.0);
     playms = ms;
     if (dt > 4)
         dt = 4;
+    {
+        // the worst lateness in tics, and most of a tic more for the sawtooth of tics run one
+        // by one and a frame's slack; up at once, down by at most a tic in 10 s
+        double want = arr_late * (TICRATE / 1000.0) + 0.9;
+        want = want < 1.0 ? 1.0 : want > PLAY_MAXHAND ? PLAY_MAXHAND : want;
+        if (want >= playtarget)
+            playtarget = want;
+        else
+        {
+            playtarget -= dt / (10.0 * TICRATE);
+            if (playtarget < want)
+                playtarget = want;
+        }
+    }
 
     level = ticq_len - playpos;
     playlevel = playlevel < -50 ? level : playlevel + (level - playlevel) * 0.04;
-    speed = 1.0 + (playlevel - playtarget) * 0.06;
-    speed = speed < 0.9 ? 0.9 : speed > 1.25 ? 1.25 : speed;
+    // (gently: the others' drawn speed follows it; a dip of the level during a hiccup the
+    // buffer covers refills by itself)
+    speed = 1.0 + (playlevel - playtarget) * 0.03;
+    speed = speed < 0.95 ? 0.95 : speed > 1.1 ? 1.1 : speed;
+    if (playlevel - playtarget > 4)
+    {
+        // well behind (after a stop of the connection longer than the buffer): play up to
+        // twice as fast to catch up instead of jumping there or staying late
+        // (by the smoothed level: the raw one steps by a tic as each arrives, and the others'
+        // drawn speed would step with it)
+        double hurry = 1.0 + (playlevel - playtarget - 4) * 0.15;
+        speed = hurry > 2.0 ? 2.0 : hurry > speed ? hurry : speed;
+    }
 
     playpos += dt * speed;
     while (playpos >= 1.0 && ticq_len > 0)
@@ -1508,17 +1710,9 @@ static void ClientPlay(void)
     }
     if (playpos >= 1.0)
     {
-        // ran dry: hold the picture, and keep more in hand from now on
+        // ran dry: hold the picture
         playpos = 1.0;
-        if (ms - stallms > 300 && playtarget < PLAY_MAXHAND)
-            playtarget += 0.5;
-        stallms = ms;
-        calmms = ms;
-    }
-    else if (ms - calmms > 5000 && playtarget > 1.0)
-    {
-        playtarget -= 0.25;
-        calmms = ms;
+        stalls++;
     }
 }
 
@@ -1750,6 +1944,7 @@ static void ClientRecv(int peer, const byte *data, int len)
                 }
             }
             ticq_len++;
+            ArrivalNote(m->tic);
             break;
         }
         case PK_SNAP:
@@ -1858,6 +2053,7 @@ SD_EXPORT void sharedoom_online_newhost(void)
     sentcount = 0;
     usedcount = -1;
     hellotime = I_GetTime();
+    ArrivalReset();         // (its tics come on its own clock)
     SendHello();
 }
 
@@ -1906,7 +2102,8 @@ SD_EXPORT void sharedoom_chat_line(int on, const char *text)
 // [6] desyncs [7] last snapshot bytes [8] tics queued [9] slot kinds
 // (2 bits each, 0 empty 1 human 2 bot) [10] local players
 // [11..14] host: ticcmds queued per slot; member: [11] own ticcmds ahead of the host
-// [13] frames drawn predicted [14] member: corrections faded out [15] member: tics kept in hand x100
+// [12] member: tic lateness covered (ms) [13] frames drawn predicted [14] member: corrections faded out
+// [15] member: tics kept in hand x100
 SD_EXPORT int *sharedoom_online_status(void)
 {
     static int st[16];
@@ -1932,7 +2129,7 @@ SD_EXPORT int *sharedoom_online_status(void)
     if (!is_host)
     {
         st[11] = usedcount < 0 ? -1 : (int) ((sentcount - (unsigned) usedcount) & 255);
-        st[12] = 0;
+        st[12] = (int) arr_late;    // (the lateness the playback buffer covers, ms)
         st[13] = predframes;
         st[14] = sd_predcorrections;
     }
@@ -1949,6 +2146,27 @@ SD_EXPORT void sharedoom_online_pump(void)
     pumping = true;
     OnlineRunTics();
     pumping = false;
+}
+
+// The shell, between animation frames (a few ms apart) while the page is visible: the host
+// makes and sends each tic as soon as it is due, and a member sends its ticcmds as soon as they
+// are built, instead of at the next frame (up to 17 ms later at 60 frames a second, 33 at 30,
+// more on a slow frame). The tics were made in bursts a frame apart, which the members' buffers
+// then had to cover too. A member's playback stays on its frames (ClientPlay).
+SD_EXPORT void sharedoom_online_tick(void)
+{
+    if (!sd_online || !started || pumping)
+        return;
+    if (is_host)
+    {
+        OnlineRunTics();
+        return;
+    }
+    if (joining || rejected[0])
+        return;
+    I_StartTic();
+    D_LoopInterface()->ProcessEvents();
+    SendCmds(I_GetTime());
 }
 
 // How far the view of this node's keyboard player should turn beyond its
@@ -2463,6 +2681,300 @@ void SD_PredictView(const player_t *player, fixed_t *x, fixed_t *y)
 boolean SD_Predicted(const player_t *player)
 {
     return predicted && player == &players[consoleplayer];
+}
+
+// ---- unlagged hits -----------------------------------------------------------
+//
+// A member sees the other players where the host's tics it has played put them: a moment in
+// the past (the tic's way from the host plus the playback buffer), while its own player is
+// drawn ahead (above) and its shots land in the host's game later still (its ticcmds' way to
+// the host plus the host's cushion). Aimed straight at a player running sideways, the shot
+// went where that player had been 10 or more tics before: at 100 ms round trip a super
+// shotgun blast centred on him barely scraped him. Zandronum's answer is sv_unlagged: for a
+// hitscan attack, the server puts the other players back where the shooter saw them, fires,
+// and puts them back (unlagged.cpp). The same here, inside the lockstep:
+//
+// * Every node keeps where each player was after each of the last UNLAG_TICS tics (the same
+//   everywhere: all run the same tics; a snapshot carries it to a joiner).
+// * A member puts into each ticcmd it sends (ticcmd_t.inventory, unused by Doom) the moment
+//   of the game it had on screen when it built it: the level time of the tic drawn and how far
+//   the camera was between it and the one before, in 1/256 tic.
+// * When a player's hitscan or melee attack runs (p_pspr.c: the fist, saw, pistol, shotgun,
+//   super shotgun, chaingun), every node puts the other players where that moment had them,
+//   between two recorded tics, runs the attack, and puts them back. The host stays the
+//   authority: it is its tic, with its ticcmd, that every node runs the same way.
+// * Blood from a player hit where he was is moved to where he is (Zandronum's hit offset).
+//
+// The host can turn it off (sharedoom_unlagged 0): it then sends no moments in its tics.
+// Projectiles are not rewound (nor in Zandronum): they fly in the game as it is.
+
+#define UNLAG_TICS   64             // the record (a power of two)
+#define UNLAG_MAX    (50 * 256)      // at most 50 tics back (Zandronum: 35; here the steady playback buffer adds to it)
+
+typedef struct
+{
+    int tag;                        // the level time after the tic (0: nothing kept)
+    mobj_t *mo;                     // the body it was (a new body: a respawn, no rewinding)
+    fixed_t x, y, z;
+} unlagpos_t;
+
+static unlagpos_t unlagrec[MAXPLAYERS][UNLAG_TICS];
+int sd_unlagged = 1;                // (host: sharedoom_unlagged)
+static boolean unlag_on;            // players moved back (SD_UnlagBegin)
+static struct { mobj_t *mo; fixed_t x, y, z, fx, fy, fz, floorz, ceilingz; } unlag_moved[MAXPLAYERS];
+static int unlag_nmoved;
+static int unlag_shots[MAXPLAYERS], unlag_hits[MAXPLAYERS][MAXPLAYERS];   // (tests)
+static int unlag_lastlag[MAXPLAYERS];   // the last attack's rewind, 1/256 tic (tests)
+static int unlag_lastlt = 0x7fffffff;   // the level time recorded last
+
+// After each tic, on every node.
+static void UnlagRecord(void)
+{
+    int i;
+
+    if (gamestate != GS_LEVEL)
+        return;
+    if (leveltime <= unlag_lastlt)
+        UnlagClear();       // (a new level: nothing from the last one)
+    unlag_lastlt = leveltime;
+    for (i = 0; i < MAXPLAYERS; i++)
+    {
+        unlagpos_t *u = &unlagrec[i][leveltime & (UNLAG_TICS - 1)];
+        mobj_t *mo = players[i].mo;
+
+        if (!playeringame[i] || !mo || (mo->flags & MF_NOBLOCKMAP))
+        {
+            u->tag = 0;
+            continue;
+        }
+        u->tag = leveltime;
+        u->mo = mo;
+        u->x = mo->x;
+        u->y = mo->y;
+        u->z = mo->z;
+    }
+}
+
+static void UnlagClear(void)
+{
+    memset(unlagrec, 0, sizeof(unlagrec));
+}
+
+// (the snapshot: who was where, the body as "the player's own now" or not)
+static void UnlagWrite(buf_t *b)
+{
+    int i, k;
+
+    for (i = 0; i < MAXPLAYERS; i++)
+        for (k = 0; k < UNLAG_TICS; k++)
+        {
+            unlagpos_t *u = &unlagrec[i][k];
+            boolean ok = u->tag && u->mo && u->mo == players[i].mo;
+            BInt(b, ok ? u->tag : 0);
+            BInt(b, u->x);
+            BInt(b, u->y);
+            BInt(b, u->z);
+        }
+}
+
+static void UnlagRead(rd_t *r)
+{
+    int i, k;
+
+    for (i = 0; i < MAXPLAYERS; i++)
+        for (k = 0; k < UNLAG_TICS; k++)
+        {
+            unlagpos_t *u = &unlagrec[i][k];
+            u->tag = RInt(r);
+            u->x = RInt(r);
+            u->y = RInt(r);
+            u->z = RInt(r);
+            u->mo = u->tag ? players[i].mo : NULL;
+        }
+    unlag_lastlt = leveltime;
+}
+
+// Where player i was at the moment t (1/256 tic of level time); false: not known.
+static boolean UnlagAt(int i, int t, fixed_t *x, fixed_t *y, fixed_t *z)
+{
+    int a = t >> 8, f = t & 255;
+    unlagpos_t *u = &unlagrec[i][a & (UNLAG_TICS - 1)];
+    unlagpos_t *v = &unlagrec[i][(a + 1) & (UNLAG_TICS - 1)];
+    mobj_t *mo = players[i].mo;
+
+    if (u->tag != a || u->mo != mo)
+        return false;
+    if (!f || v->tag != a + 1 || v->mo != mo)
+    {
+        *x = u->x;
+        *y = u->y;
+        *z = u->z;
+        return true;
+    }
+    // (integers only: the same on every node)
+    *x = u->x + (fixed_t) (((int64_t) (v->x - u->x) * f) >> 8);
+    *y = u->y + (fixed_t) (((int64_t) (v->y - u->y) * f) >> 8);
+    *z = u->z + (fixed_t) (((int64_t) (v->z - u->z) * f) >> 8);
+    return true;
+}
+
+// A player's hitscan or melee attack is about to run (p_pspr.c): the other players where its
+// ticcmd says it saw them.
+void SD_UnlagBegin(player_t *pl)
+{
+    int me = (int) (pl - players), i, lag, t;
+
+    if (unlag_on || me < 0 || me >= MAXPLAYERS)
+        return;
+    unlag_shots[me]++;
+    unlag_lastlag[me] = 0;
+    if (!sd_online || gamestate != GS_LEVEL || sd_isbot[me] || !(pl->cmd.inventory & UNLAG_FLAG))
+        return;
+    t = pl->cmd.inventory & (UNLAG_FLAG - 1);
+    lag = leveltime * 256 - t;
+    if (lag <= 0)
+        return;
+    if (lag > UNLAG_MAX)
+        lag = UNLAG_MAX;
+    t = leveltime * 256 - lag;
+    unlag_lastlag[me] = lag;
+    unlag_on = true;
+    unlag_nmoved = 0;
+    for (i = 0; i < MAXPLAYERS; i++)
+    {
+        mobj_t *mo = players[i].mo;
+        fixed_t x, y, z;
+
+        if (i == me || !playeringame[i] || !mo || (mo->flags & (MF_NOBLOCKMAP | MF_NOSECTOR)))
+            continue;
+        if (!UnlagAt(i, t, &x, &y, &z) || (x == mo->x && y == mo->y && z == mo->z))
+            continue;
+        unlag_moved[unlag_nmoved].mo = mo;
+        unlag_moved[unlag_nmoved].x = mo->x;
+        unlag_moved[unlag_nmoved].y = mo->y;
+        unlag_moved[unlag_nmoved].z = mo->z;
+        unlag_moved[unlag_nmoved].floorz = mo->floorz;
+        unlag_moved[unlag_nmoved].ceilingz = mo->ceilingz;
+        unlag_moved[unlag_nmoved].fx = x;
+        unlag_moved[unlag_nmoved].fy = y;
+        unlag_moved[unlag_nmoved].fz = z;
+        unlag_nmoved++;
+        P_UnsetThingPosition(mo);
+        mo->x = x;
+        mo->y = y;
+        mo->z = z;
+        P_SetThingPosition(mo);
+    }
+}
+
+// ... and has run: everyone back (unless the attack itself moved someone, as Zandronum).
+void SD_UnlagEnd(void)
+{
+    int k;
+
+    if (!unlag_on)
+        return;
+    unlag_on = false;
+    for (k = 0; k < unlag_nmoved; k++)
+    {
+        mobj_t *mo = unlag_moved[k].mo;
+
+        if (mo->x != unlag_moved[k].fx || mo->y != unlag_moved[k].fy || mo->z != unlag_moved[k].fz)
+            continue;
+        P_UnsetThingPosition(mo);
+        mo->x = unlag_moved[k].x;
+        mo->y = unlag_moved[k].y;
+        mo->z = unlag_moved[k].z;
+        P_SetThingPosition(mo);
+        mo->floorz = unlag_moved[k].floorz;
+        mo->ceilingz = unlag_moved[k].ceilingz;
+    }
+    unlag_nmoved = 0;
+}
+
+// A hitscan hit on th at x, y, z (PTR_ShootTraverse): a player hit where he was gets the blood
+// where he is.
+void SD_UnlagHit(mobj_t *shooter, mobj_t *th, fixed_t *x, fixed_t *y, fixed_t *z)
+{
+    int k;
+
+    if (shooter && shooter->player && th->player)
+    {
+        int a = (int) (shooter->player - players), b = (int) (th->player - players);
+        if (a >= 0 && a < MAXPLAYERS && b >= 0 && b < MAXPLAYERS)
+            unlag_hits[a][b]++;
+    }
+    if (!unlag_on)
+        return;
+    for (k = 0; k < unlag_nmoved; k++)
+    {
+        if (unlag_moved[k].mo == th)
+        {
+            *x += unlag_moved[k].x - unlag_moved[k].fx;
+            *y += unlag_moved[k].y - unlag_moved[k].fy;
+            *z += unlag_moved[k].z - unlag_moved[k].fz;
+            return;
+        }
+    }
+}
+
+// The moment this member has on screen, for its ticcmds (SendCmds): the level time of the
+// tic drawn last and how far the camera was from the one before it.
+static int UnlagViewMoment(void)
+{
+    double f;
+    int t;
+
+    if (gamestate != GS_LEVEL || playms < 0 || joining)
+        return 0;
+    f = playpos < 0.0 ? 0.0 : playpos > 1.0 ? 1.0 : playpos;
+    if (!crispy->uncapped)
+        f = 1.0;            // (35 frames a second: the others are drawn where the last tic put them)
+    t = (leveltime - 1) * 256 + (int) (f * 256.0 + 0.5);
+    if (t <= 0)
+        return 0;
+    return UNLAG_FLAG | (t & (UNLAG_FLAG - 1));
+}
+
+// Tests, on the host: player shooter to x, y facing east with a super shotgun, player target dist
+// units east of it facing it, in the game itself (two tics' events, so every node does it).
+SD_EXPORT int sharedoom_online_test_duel(int shooter, int target, int x, int y, int dist)
+{
+    if (!sd_online || !is_host || !started || shooter < 0 || shooter >= MAXPLAYERS || target < 0 || target >= MAXPLAYERS)
+        return 0;
+    testduel[0] = 2;
+    testduel[1] = shooter;
+    testduel[2] = target | ((dist / 32) << 2);
+    testduel[3] = x;
+    testduel[4] = y;
+    return 1;
+}
+
+// The host's shell or tests: unlagged hits on (1) or off (0); -1 only asks.
+SD_EXPORT int sharedoom_unlagged(int on)
+{
+    int was = sd_unlagged;
+    if (on >= 0)
+        sd_unlagged = on != 0;
+    return was;
+}
+
+// Tests: [0..3] attacks run per player, [4..19] hitscan hits [shooter * 4 + target],
+// [20..23] the last attack's rewind per player (1/256 tic), [24] unlagged on (host).
+SD_EXPORT int *sharedoom_unlag_status(void)
+{
+    static int st[25];
+    int i, j;
+
+    for (i = 0; i < MAXPLAYERS; i++)
+    {
+        st[i] = unlag_shots[i];
+        st[20 + i] = unlag_lastlag[i];
+        for (j = 0; j < MAXPLAYERS; j++)
+            st[4 + i * 4 + j] = unlag_hits[i][j];
+    }
+    st[24] = sd_unlagged;
+    return st;
 }
 
 boolean SD_OnlineStarted(void)

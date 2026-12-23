@@ -71,6 +71,7 @@ export const RULE_DEFAULTS = Object.freeze({
   mutators: 0,             // MUTATORS bits
   seed: 0,                 // the randomizer mutators' seed (the same on every node)
   team: [0, 1, 0, 1],      // each slot's team (team games)
+  lagcomp: 1,              // online: unlagged hits (engine -sdunlagged; not an -sdrules rule)
 });
 
 export const BOT_SKILLS = [[0, 'Easy'], [1, 'Normal'], [2, 'Hard'], [3, 'Nightmare']];

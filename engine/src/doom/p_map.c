@@ -1189,6 +1189,8 @@ boolean PTR_ShootTraverse (intercept_t* in)
 	return false;
     }
 
+    SD_UnlagHit(shootthing, th, &x, &y, &z); // [sharedoom] online: blood where a player rewound is now
+
     // Spawn bullet puffs or blod spots,
     // depending on target type.
     if (in->d.thing->flags & MF_NOBLOOD)

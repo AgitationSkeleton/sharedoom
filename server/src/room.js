@@ -95,7 +95,7 @@ const IWAD_TITLES = {
 };
 const RULE_KEYS = ['fraglimit', 'timelimit', 'weaponstay', 'itemrespawn', 'itemrespawntime', 'powerupsrespawn', 'friendlyfire',
   'dmexit', 'suicidefrags', 'spawnfarthest', 'spawnprotect', 'keepkeys', 'bots', 'botskill', 'maploop',
-  'capturelimit', 'mutators'];
+  'capturelimit', 'mutators', 'lagcomp'];
 const GAME_MODES = ['coop', 'dm', 'altdeath', 'tdm', 'ctf'];
 
 export function newCode() {

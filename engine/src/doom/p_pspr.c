@@ -25,6 +25,7 @@
 
 #include "m_random.h"
 #include "p_local.h"
+#include "sd_online.h" // [sharedoom] unlagged hits
 #include "s_sound.h"
 
 // State.
@@ -529,6 +530,7 @@ A_Punch
     int		slope;
 	
     if (!player) return; // [crispy] let pspr action pointers get called from mobj states
+    SD_UnlagBegin(player); // [sharedoom] online: the others where this player saw them
     damage = (P_Random ()%10+1)<<1;
 
     if (player->powers[pw_strength])	
@@ -548,6 +550,7 @@ A_Punch
 					     linetarget->x,
 					     linetarget->y);
     }
+    SD_UnlagEnd(); // [sharedoom]
 }
 
 
@@ -565,6 +568,7 @@ A_Saw
     int		slope;
 
     if (!player) return; // [crispy] let pspr action pointers get called from mobj states
+    SD_UnlagBegin(player); // [sharedoom] online: the others where this player saw them
     damage = 2*(P_Random ()%10+1);
     angle = player->mo->angle;
     angle += P_SubRandom() << 18;
@@ -578,7 +582,7 @@ A_Saw
     if (!linetarget)
     {
 	S_StartSound (player->so, sfx_sawful); // [crispy] weapon sound source
-	return;
+	{ SD_UnlagEnd(); return; }
     }
     S_StartSound (player->so, sfx_sawhit); // [crispy] weapon sound source
 	
@@ -600,6 +604,7 @@ A_Saw
 	    player->mo->angle += ANG90/20;
     }
     player->mo->flags |= MF_JUSTATTACKED;
+    SD_UnlagEnd(); // [sharedoom]
 }
 
 // Doom does not check the bounds of the ammo array.  As a result,
@@ -750,6 +755,7 @@ A_FirePistol
   pspdef_t*	psp ) 
 {
     if (!player) return; // [crispy] let pspr action pointers get called from mobj states
+    SD_UnlagBegin(player); // [sharedoom] online: the others where this player saw them
     S_StartSound (player->so, sfx_pistol); // [crispy] weapon sound source
 
     P_SetMobjState (player->mo, S_PLAY_ATK2);
@@ -763,6 +769,7 @@ A_FirePistol
     P_GunShot (player->mo, !player->refire);
 
     A_Recoil (player);
+    SD_UnlagEnd(); // [sharedoom]
 }
 
 
@@ -778,6 +785,7 @@ A_FireShotgun
     int		i;
 	
     if (!player) return; // [crispy] let pspr action pointers get called from mobj states
+    SD_UnlagBegin(player); // [sharedoom] online: the others where this player saw them
     S_StartSound (player->so, sfx_shotgn); // [crispy] weapon sound source
     P_SetMobjState (player->mo, S_PLAY_ATK2);
 
@@ -793,6 +801,7 @@ A_FireShotgun
 	P_GunShot (player->mo, false);
 
     A_Recoil (player);
+    SD_UnlagEnd(); // [sharedoom]
 }
 
 
@@ -812,6 +821,7 @@ A_FireShotgun2
 		
 	
     if (!player) return; // [crispy] let pspr action pointers get called from mobj states
+    SD_UnlagBegin(player); // [sharedoom] online: the others where this player saw them
     S_StartSound (player->so, sfx_dshtgn); // [crispy] weapon sound source
     P_SetMobjState (player->mo, S_PLAY_ATK2);
 
@@ -835,6 +845,7 @@ A_FireShotgun2
     }
 
     A_Recoil (player);
+    SD_UnlagEnd(); // [sharedoom]
 }
 
 
@@ -852,6 +863,7 @@ A_FireCGun
 
     if (!player->ammo[weaponinfo[player->readyweapon].ammo])
 	return;
+    SD_UnlagBegin(player); // [sharedoom] online: the others where this player saw them
 		
     P_SetMobjState (player->mo, S_PLAY_ATK2);
     DecreaseAmmo(player, weaponinfo[player->readyweapon].ammo, 1);
@@ -867,6 +879,7 @@ A_FireCGun
     P_GunShot (player->mo, !player->refire);
 
     A_Recoil (player);
+    SD_UnlagEnd(); // [sharedoom]
 }
 
 

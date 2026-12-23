@@ -41,8 +41,9 @@ export const botSkillItem = (get, set, label = 'Bot skill') =>
  * @param {object} [o]
  * @param {boolean} [o.mode=true]     show the mode choice
  * @param {number} [o.maxBots=3]      free player slots (0 hides the bot items)
+ * @param {boolean} [o.online=false]  online-only rules (lag compensation)
  */
-export function rulesItems(rules, change, { mode = true, maxBots = 3 } = {}) {
+export function rulesItems(rules, change, { mode = true, maxBots = 3, online = false } = {}) {
   const r = rules();
   const dm = r.mode !== 'coop';
   const ctf = r.mode === 'ctf', teams = isTeamMode(r.mode);
@@ -70,6 +71,7 @@ export function rulesItems(rules, change, { mode = true, maxBots = 3 } = {}) {
     if (!ctf) items.push(toggle('Suicides cost frags', 'suicidefrags'), toggle('Spawn farthest', 'spawnfarthest'));
   }
   items.push(choice('Spawn protection', 'spawnprotect', PROTECT_TIMES));
+  if (online) items.push(toggle('Lag compensation', 'lagcomp'));
   if (maxBots > 0) {
     items.push({ type: 'heading', label: 'Bots', left: true });
     items.push({ type: 'slider', label: 'Bots', min: 0, max: maxBots,

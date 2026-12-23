@@ -132,6 +132,32 @@ EMSCRIPTEN_KEEPALIVE int *sharedoom_player_mobj(int i)
     return pmobj;
 }
 
+// Where player i's body was drawn in the last frame (the camera's smoothing between its last two
+// tics, as r_things.c draws it): x, y, the game tic, the fraction used (tests: netsmooth.py).
+EMSCRIPTEN_KEEPALIVE int *sharedoom_drawn_mobj(int i)
+{
+    extern fixed_t fractionaltic;
+    static int out[4];
+    mobj_t *mo;
+
+    memset(out, 0, sizeof(out));
+    if (i < 0 || i >= MAXPLAYERS || !playeringame[i] || !(mo = players[i].mo))
+        return out;
+    if (mo->interp == true)
+    {
+        out[0] = mo->oldx + FixedMul(mo->x - mo->oldx, fractionaltic);
+        out[1] = mo->oldy + FixedMul(mo->y - mo->oldy, fractionaltic);
+    }
+    else
+    {
+        out[0] = mo->x;
+        out[1] = mo->y;
+    }
+    out[2] = gametic;
+    out[3] = fractionaltic;
+    return out;
+}
+
 EMSCRIPTEN_KEEPALIVE void sharedoom_net_quit(void)
 {
     if (sd_online)
