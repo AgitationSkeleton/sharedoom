@@ -14,6 +14,8 @@
 // time, at most 64 MB, checked by SHA-1 on arrival (requestWad / serveWads). Commercial IWADs are
 // never sent: the room refuses anyone without the game's (close 4006, error {reason:'iwad', need}).
 
+import { linkFetch } from './link.js';
+
 const TOKEN_KEY = 'sharedoom.token';
 export const DEFAULT_SERVER = 'https://sharedoomserver.viosarcade.xyz';
 
@@ -102,6 +104,7 @@ export class Online {
    */
   constructor(root, on = {}) {
     this.root = root;
+    this.onlineRoot = root;
     this.wsRoot = root.replace(/^http/, 'ws');
     this.on = on;
     this.ws = null;
@@ -115,17 +118,26 @@ export class Online {
   }
 
   get isHost() { return !!(this.room && this.you && this.room.host === this.you); }
+  /**
+   * Rooms from here on are at `root`: a local game's room server (a link:// address, docs/LINK.md),
+   * or the online one again (null). Only between rooms.
+   */
+  useServer(root) {
+    this.root = root || this.onlineRoot;
+    this.wsRoot = this.root.replace(/^http/, 'ws');
+  }
+  get local() { return /^link:/.test(this.root); }
   get me() { return this.room?.members.find((m) => m.id === this.you) || null; }
 
   // ---- the master server ----------------------------------------------------------------------
   async list() {
-    const r = await fetch(this.root + '/lobbies', { cache: 'no-store' });
+    const r = await linkFetch(this.root + '/lobbies', { cache: 'no-store' });
     if (!r.ok) throw new Error('could not connect');
     return (await r.json()).rooms || [];
   }
 
   async info(code) {
-    const r = await fetch(this.root + '/rooms/' + code, { cache: 'no-store' });
+    const r = await linkFetch(this.root + '/rooms/' + code, { cache: 'no-store' });
     if (r.status === 404) return { exists: false };
     if (!r.ok) throw new Error('could not connect');
     return r.json();
@@ -134,7 +146,7 @@ export class Online {
   async create(opts) {
     let r;
     try {
-      r = await fetch(this.root + '/rooms', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(opts || {}) });
+      r = await linkFetch(this.root + '/rooms', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(opts || {}) });
     } catch (e) {
       throw new Error('could not connect');
     }
@@ -198,7 +210,9 @@ export class Online {
       this.code = null;
       return;
     }
-    // Lost: try again for a few seconds (the room keeps our place for ten).
+    // Lost: try again for a few seconds (the room keeps our place for ten). (A local host gone:
+    // no room to come back to.)
+    if (ev.code === 4010) this.bye ||= ev.reason || 'host-left';
     if (!this.closing && !refused && !this.bye && this.code && this.retries < 5) {
       this.retries++;
       this.on.status?.('Connection lost: trying again...');

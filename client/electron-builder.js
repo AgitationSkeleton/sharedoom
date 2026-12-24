@@ -26,6 +26,12 @@
 //            certificate); notarizing also needs APPLE_ID,
 //            APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID. Only a signed macOS
 //            app updates itself; unsigned ones say a version is out.
+//
+// The Bluetooth helper for local play (link.js, docs/LINK.md) is built for the
+// OS at hand by `node native/build.js` into native/build (the workflow does it
+// before this) and goes into the app's resources as bthelper/. Without it the
+// app still builds and runs, with Bluetooth not available. On Linux it needs
+// libdbus at run time (every desktop has it; the deb names it).
 
 const fs = require('fs');
 const path = require('path');
@@ -54,9 +60,12 @@ function config(env, platform) {
     productName: 'ShareDoom',
     artifactName: 'ShareDoom-${version}-${os}-${arch}.${ext}',
     directories: { output: 'dist' },
-    files: ['main.js', 'preload.js', 'updates.js', 'policy.js', 'display.js', 'icon.png', 'package.json'],
+    files: ['main.js', 'preload.js', 'updates.js', 'policy.js', 'display.js', 'link.js', 'icon.png', 'package.json'],
     extraMetadata: { sharedoomRepo: `${owner}/${name}`, homepage: `https://github.com/${owner}/${name}` },
-    extraResources: [{ from: '../build/site', to: 'game', filter: ['**/*', '!sw.js'] }],
+    extraResources: [
+      { from: '../build/site', to: 'game', filter: ['**/*', '!sw.js'] },
+      ...(fs.existsSync(path.join(__dirname, 'native', 'build')) ? [{ from: 'native/build', to: 'bthelper', filter: ['bt-*', '!*.obj', '!*.o', '!*.pdb'] }] : []),
+    ],
     icon,
     publish: [{ provider: 'github', owner, repo: name, releaseType: 'draft' }],
     forceCodeSigning: (platform === 'win32' && winCert) || (platform === 'darwin' && macCert),
@@ -68,6 +77,7 @@ function config(env, platform) {
     mac: {
       target: [{ target: 'dmg', arch: ['universal'] }, { target: 'zip', arch: ['universal'] }],
       category: 'public.app-category.games',
+      extendInfo: { NSBluetoothAlwaysUsageDescription: 'Bluetooth is used to host and join local games.' },
       ...(env.APPLE_ID && env.APPLE_APP_SPECIFIC_PASSWORD && env.APPLE_TEAM_ID ? { notarize: true } : {}),
     },
     linux: {
@@ -75,6 +85,8 @@ function config(env, platform) {
       category: 'Game',
       maintainer: 'Vio',
     },
+    // electron-builder's own list for Electron, and libdbus for the Bluetooth helper
+    deb: { depends: ['libgtk-3-0', 'libnotify4', 'libnss3', 'libxss1', 'libxtst6', 'xdg-utils', 'libatspi2.0-0', 'libuuid1', 'libsecret-1-0', 'libdbus-1-3'] },
   };
 }
 

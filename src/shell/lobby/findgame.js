@@ -115,6 +115,9 @@ function flag(country, S) {
 export function findGameScreen(F) {
   const { app, net } = F;
   const st = { rooms: null, error: '', search: '', code: '', rtt: 0, thumbs: new Map() };
+  // a local game's list (LAN or Bluetooth, docs/LINK.md): found as the hosts are, never by code
+  const local = F.local ? { lan: 'LAN', bt: 'Bluetooth' }[F.local] : null;
+  F.update = (rooms) => { st.rooms = rooms; app.menu.render(); };
 
   const refresh = async () => {
     st.rooms = null;
@@ -122,9 +125,9 @@ export function findGameScreen(F) {
     app.menu.render();
     const t0 = performance.now();
     try {
-      st.rooms = await net.list();
-      st.rtt = Math.round(performance.now() - t0);
-    } catch (e) { st.error = F.why(e.message); }
+      st.rooms = await (F.list ? F.list() : net.list());
+      st.rtt = local ? 0 : Math.round(performance.now() - t0);
+    } catch (e) { st.error = local ? e?.message || 'Could not look for games.' : F.why(e.message); }
     app.menu.render();
   };
   refresh();
@@ -147,7 +150,8 @@ export function findGameScreen(F) {
   });
 
   const screen = {
-    title: 'Find Game',
+    title: local ? `Find ${local} Game` : 'Find Game',
+    onBack: () => { F.leaving?.(); },
     layout: () => (narrow() ? 'find find1' : 'find'),
     scale: (S) => (narrow() ? 2 : Math.max(2, Math.min(4, Math.floor(Math.min(innerWidth / 470, innerHeight / 300))))),
     panels: () => {
@@ -156,15 +160,17 @@ export function findGameScreen(F) {
         {
           id: 'controls', row: true, items: [
             { type: 'text', label: 'Search', max: 24, live: true, placeholder: 'Name, game, map', get: () => st.search, set: (v) => { st.search = v; app.menu.render(); } },
-            { type: 'text', label: 'Code', max: 6, get: () => st.code, set: (v) => { st.code = cleanCode(v); }, submit: (v) => { st.code = cleanCode(v); F.join(st.code, ''); } },
-            { type: 'action', label: 'Join', run: () => F.join(st.code, '') },
+            ...(local ? [] : [
+              { type: 'text', label: 'Code', max: 6, get: () => st.code, set: (v) => { st.code = cleanCode(v); }, submit: (v) => { st.code = cleanCode(v); F.join(st.code, ''); } },
+              { type: 'action', label: 'Join', run: () => F.join(st.code, '') },
+            ]),
             { type: 'action', label: 'Refresh', run: refresh },
           ],
         },
         {
           id: 'rooms', items: [
-            ...(st.rooms === null ? [{ type: 'para', text: st.error || 'Looking for rooms...', color: st.error ? 'red' : 'gray', center: true }] : []),
-            ...(st.rooms && !st.rooms.length ? [{ type: 'para', text: 'No public rooms right now. Host one!', color: 'gray', center: true }] : []),
+            ...(st.rooms === null ? [{ type: 'para', text: st.error || (local ? `Looking for ${local} games...` : 'Looking for rooms...'), color: st.error ? 'red' : 'gray', center: true }] : []),
+            ...(st.rooms && !st.rooms.length ? [{ type: 'para', text: local ? `No ${local} games found yet. Host one!` : 'No public rooms right now. Host one!', color: 'gray', center: true }] : []),
             ...(st.rooms?.length && !list.length ? [{ type: 'para', text: 'No rooms match.', color: 'gray', center: true }] : []),
             ...list.map((r) => row(r)),
             ...(F.status() ? [{ type: 'para', text: F.status(), color: 'red', center: true }] : []),
@@ -181,7 +187,7 @@ export function findGameScreen(F) {
     const isFull = players >= max;
     return {
       type: 'custom', cls: 'room-row', room: r.code, full: isFull,
-      run: () => (isFull ? app.menu.push(full()) : r.access === 'password' ? app.menu.push(F.passwordScreen(r.code)) : F.join(r.code, '')),
+      run: () => (isFull ? app.menu.push(full()) : r.access === 'password' ? app.menu.push(F.passwordScreen(r.code, r)) : F.join(r.code, '', r)),
       render: ({ t, S, sel }) => {
         const txt = (s, color) => clone(t.smallText(String(s).toUpperCase(), { color }), S);
         const el = document.createElement('div');
@@ -206,7 +212,7 @@ export function findGameScreen(F) {
         count.append(txt(`${players}/${max}`, isFull ? 'red' : 'white'));
         const net2 = document.createElement('div');
         net2.className = 'rnet';
-        if (Number.isFinite(r.hostRtt) || st.rtt) net2.append(txt(`${Math.round(st.rtt + (r.hostRtt || 0))}ms`, 'gray'));
+        if (!local && (Number.isFinite(r.hostRtt) || st.rtt)) net2.append(txt(`${Math.round(st.rtt + (r.hostRtt || 0))}ms`, 'gray'));
         const f = flag(r.country, S);
         if (f) net2.append(f);
         const tags = document.createElement('div');

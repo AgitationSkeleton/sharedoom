@@ -1,7 +1,7 @@
 {
   "name": "sharedoom",
   "productName": "ShareDoom",
-  "version": "1.0.18",
+  "version": "1.0.19",
   "description": "ShareDoom for desktop: Doom Shareware, Freedoom and FreeDM with no browser, updating itself from GitHub Releases.",
   "author": "Vio",
   "license": "GPL-3.0-or-later",
@@ -13,7 +13,7 @@
     "dist": "electron-builder --publish never",
     "dist:dir": "electron-builder --dir --publish never",
     "release": "electron-builder --publish always",
-    "test": "node --test test/updates.test.js test/policy.test.js test/display.test.js"
+    "test": "node --test test/updates.test.js test/policy.test.js test/display.test.js test/link.test.js"
   },
   "dependencies": {
     "electron-updater": "^6.6.2"

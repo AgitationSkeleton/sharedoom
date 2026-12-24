@@ -9,6 +9,9 @@
 //   on its main menu (never mid-game), else it installs on quitting.
 // - No menu bar and so no browser shortcuts (Ctrl+W, Ctrl+R...): every key
 //   goes to the game. F11 toggles full screen. Links open in the browser.
+// - Local play over LAN and Bluetooth for the page's multiplayer tabs (link.js,
+//   docs/LINK.md): its calls come in as link:<method>, its events go out as
+//   link-event; all of it stops when the page goes away or the app quits.
 //
 // Switches:
 //   --site=DIR             serve another folder (default: the packaged game, or
@@ -28,6 +31,7 @@ const { pathToFileURL } = require('url');
 const { updateMode, macDeveloperSigned, setupUpdates } = require('./updates');
 const { externalOk, permissionOk } = require('./policy');
 const { x11Relaunch, waylandFeatures } = require('./display');
+const { createLink, helperPath, METHODS: LINK_METHODS } = require('./link');
 
 // The repository (links out are allowed only into it): written into the packaged package.json
 // by electron-builder.js, else read from src/offline/native.js as electron-builder.js does.
@@ -147,6 +151,11 @@ function createWindow() {
   // HTML full screen (requestFullscreen) is the window's too
   wc.on('enter-html-full-screen', fsChanged);
   wc.on('leave-html-full-screen', fsChanged);
+
+  // local play belongs to this page: when it loads again or goes, its connections go too
+  wc.on('did-navigate', () => link.shutdown());
+  wc.on('render-process-gone', () => link.shutdown());
+  win.on('closed', () => { link.shutdown(); win = null; });
 }
 
 // Doomguy's face from the built site's icons (tools/gen_icons.py), else the
@@ -177,6 +186,18 @@ function checkForUpdates() {
     // no updates, then
   }
 }
+
+// Local play (link.js): the Bluetooth helper comes with the app (electron-builder.js), or from
+// native/build when run from the repository (node native/build.js).
+const link = createLink({
+  emit: (ev) => toPage('link-event', ev),
+  helperPath: helperPath({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, dir: __dirname }),
+  log: (s) => { if (!app.isPackaged) console.log('bthelper:', s); },
+});
+for (const m of LINK_METHODS) {
+  ipcMain.handle(`link:${m}`, (event, a) => (event.sender === win?.webContents ? link[m](a || {}) : { ok: false, error: 'not the game' }));
+}
+app.on('will-quit', () => link.shutdown());
 
 ipcMain.on('app-version', (event) => { event.returnValue = app.getVersion(); });
 // the page asks only from its main menu (src/shell/updates.js), never mid-game

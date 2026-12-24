@@ -107,6 +107,16 @@ jobs:
         working-directory: client
       - run: npm test
         working-directory: client
+      # The Bluetooth helper for local play (client/native/build.js, docs/LINK.md), which
+      # electron-builder.js puts into the app. If it does not build, the release goes on without
+      # it (a warning says so) and that app says Bluetooth is not available.
+      - name: Bluetooth helper libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+      - name: Bluetooth helper
+        working-directory: client
+        continue-on-error: true
+        run: node native/build.js
       # electron-builder.js: GitHub provider; icons from build/site/icons. bash on every OS, and a
       # signing variable that comes through empty is unset (an empty CSC_LINK reads as a path):
       # with no certificates the builds are unsigned.

@@ -12,6 +12,7 @@ import { wadBytes } from '../storage/wads.js';
 import { settings, update } from './settings.js';
 import { play, sfxGain } from './sound.js';
 import { Online, serverRoot, reasonText, cleanCode, CODE_RE } from '../online/net.js';
+import { linkCaps, startHosting, stopHosting, hosting, hostingKind, scanRooms, linkRoot } from '../online/link.js';
 import { library, iwadGame } from '../wads/library.js';
 import { mlAvailable, pickMlFiles } from '../wads/masterlevels.js';
 import { ML_SHA1 } from '../wads/mldata.js';
@@ -128,6 +129,7 @@ export function onlineScreens(app, S) {
   assets.onLoad = () => { if (inLobby() || (ui.findScreen && app.menu.screen === ui.findScreen) || String(app.menu.screen?.id || '').startsWith('choco')) rerender(); };
   // The lobby's WADs from other players are only for this room (the user's rule).
   addEventListener('pagehide', () => {
+    if (hosting()) stopHosting();      // (a local room lives in this page: everyone is told)
     if (!net.room) return;
     dropTemporary();
     // The host closing the page: leave now, so the room hands over at once instead of waiting
@@ -154,28 +156,96 @@ export function onlineScreens(app, S) {
   ui.multiplayer = () => (multiplayerScreen = {
     title: 'Multiplayer',
     items: () => [
-      { type: 'action', label: 'Host a game', run: () => { ui.status = ''; app.menu.push(hostScreen(loadDraft())); } },
-      { type: 'action', label: 'Join by code', run: () => { ui.status = ''; app.menu.push(joinScreen()); } },
-      { type: 'action', label: 'Find game', run: () => { ui.status = ''; app.menu.push(ui.findScreen = findGameScreen(finder)); } },
+      { type: 'action', label: 'Host a game', run: () => { ui.status = ''; online(); app.menu.push(hostScreen(loadDraft())); } },
+      { type: 'action', label: 'Join by code', run: () => { ui.status = ''; online(); app.menu.push(joinScreen()); } },
+      { type: 'action', label: 'Find game', run: () => { ui.status = ''; online(); app.menu.push(ui.findScreen = findGameScreen(finder)); } },
+      { type: 'action', label: 'LAN', run: () => { ui.status = ''; app.menu.push(localScreen('lan')); } },
+      { type: 'action', label: 'Bluetooth', run: () => { ui.status = ''; app.menu.push(localScreen('bt')); } },
       { type: 'action', label: 'Chocolate Doom Servers', id: 'choco-servers', run: () => choco.open() },
       { type: 'action', label: 'Splitscreen', run: () => app.menu.push(S.splitscreen()) },   // (phones too: touch players)
     ],
   });
 
-  // A new room: its name and privacy; the game is chosen in the lobby.
-  function hostScreen(d) {
+  // A new room: its name and privacy; the game is chosen in the lobby. kind: online, lan or bt.
+  function hostScreen(d, kind = 'online') {
+    if (kind !== 'online' && d.access === 'invite') d.access = 'public';
     return {
-      title: 'Host a Game',
+      title: kind === 'online' ? 'Host a Game' : `Host a ${KIND_NAME[kind]} Game`,
       items: () => [
         { type: 'text', label: 'Room name', max: 24, get: () => d.name, set: (v) => { d.name = v.trim() || d.name; } },
-        { type: 'dropdown', label: 'Privacy', options: ACCESS, get: () => d.access, set: (v) => { d.access = v; } },
+        { type: 'dropdown', label: 'Privacy', options: kind === 'online' ? ACCESS : LOCAL_ACCESS, get: () => d.access, set: (v) => { d.access = v; } },
         ...(d.access === 'password' ? [{ type: 'text', label: 'Password', max: 16, get: () => d.password, set: (v) => { d.password = v; } }] : []),
         { type: 'dropdown', label: 'Start', options: START_RULES, get: () => d.readyUp !== false, set: (v) => { d.readyUp = v; } },
         { type: 'gap' },
-        { type: 'action', label: 'Create room', run: () => ui.host(d) },
-        P(ui.status || 'You choose the game in the lobby.', ui.status ? 'red' : 'gray'),
+        { type: 'action', label: 'Create room', run: () => ui.host(d, kind) },
+        P(ui.status || (kind === 'bt' ? BT_HOST_NOTE() : 'You choose the game in the lobby.'), ui.status ? 'red' : 'gray'),
       ],
     };
+  }
+
+  // ---- local games: LAN and Bluetooth (docs/LINK.md). The same rooms, served by the host's own
+  // app (src/online/link.js), found on the network or nearby instead of by code. The apps only.
+  const KIND_NAME = { lan: 'LAN', bt: 'Bluetooth' };
+  const LOCAL_ACCESS = ACCESS.filter(([a]) => a !== 'invite');
+  const caps = { lan: false, bt: false, web: false, btWhy: '', known: false };
+  const checkCaps = () => linkCaps().then((c) => { Object.assign(caps, { web: false }, c, { known: true }); rerender(); });
+  const BT_HOST_NOTE = () => (/Android/i.test(navigator.userAgent) ? 'Nearby devices find your room once you allow it.'
+    : 'Pair the devices first, or keep Bluetooth settings open while others look.');
+  const RELEASES = 'https://github.com/AgitationSkeleton/sharedoom/releases/latest';
+  /** Rooms from here on are online ones. */
+  function online() { if (!net.room) net.useServer?.(null); }
+  function localScreen(kind) {
+    checkCaps();
+    return {
+      title: KIND_NAME[kind],
+      items: () => {
+        if (!caps.known) return [P('...', 'gray')];
+        if (caps.web) {
+          return [
+            P(`${KIND_NAME[kind]} games need the ShareDoom app.`, 'gray'),
+            { type: 'action', label: 'Get the app', run: () => window.open(RELEASES, '_blank', 'noopener') },
+          ];
+        }
+        if (!caps[kind]) return [P(kind === 'bt' ? caps.btWhy || 'Bluetooth is not available here.' : 'The local network is not available here.', 'gray')];
+        return [
+          { type: 'action', label: 'Host a game', run: () => { ui.status = ''; app.menu.push(hostScreen(loadDraft(), kind)); } },
+          { type: 'action', label: 'Find game', run: () => { ui.status = ''; app.menu.push(ui.findScreen = findGameScreen(localFinder(kind))); } },
+          P(kind === 'lan' ? 'Everyone on the same Wi-Fi or network.' : 'Devices within Bluetooth range.', 'gray'),
+        ];
+      },
+    };
+  }
+  let localScan = null;              // (the local Find game looking now: it stops once a room is joined)
+  /** Find game for local rooms: the list fills as hosts are found; no codes. */
+  function localFinder(kind) {
+    let rooms = [], stop = null, waiting = null;
+    const F = {
+      app, net, why, local: kind, status: () => ui.status,
+      list: () => {
+        localScan = F;
+        if (!stop) {
+          stop = scanRooms(kind, (r) => {
+            rooms = r;
+            if (waiting) { waiting(r); waiting = null; } else F.update?.(r);
+          });
+          stop.catch((e) => { setStatus(e.message); stop = null; });
+        }
+        return stop.then(() => new Promise((res) => {
+          if (rooms.length) return res(rooms);
+          waiting = res;
+          setTimeout(() => { if (waiting === res) { waiting = null; res(rooms); } }, kind === 'bt' ? 12000 : 3000);
+        }));
+      },
+      join: (code, pw, r) => { if (r) net.useServer?.(r.server); F.leaving(r?.server); ui.join(code, pw); },
+      passwordScreen: (code, r) => { if (r) net.useServer?.(r.server); return passwordScreen(code); },
+      leaving: (keep) => { stop?.then((f) => f(keep)).catch(() => {}); stop = null; if (localScan === F) localScan = null; },
+    };
+    return F;
+  }
+  /** Out of a local room: a room this page hosted closes for everyone; rooms are online again. */
+  function endLocal() {
+    if (hosting()) stopHosting();
+    net.useServer?.(null);
   }
 
   function joinScreen() {
@@ -330,6 +400,7 @@ export function onlineScreens(app, S) {
       if (pop) app.menu.pop();                 // (back to Multiplayer)
     },
     copyLink: () => copyLink(),
+    local: () => (net.local ? (/^link:\/\/bt\//.test(net.root) || hostingKind() === 'bt' ? 'Bluetooth' : 'LAN') : null),
     // the main menu's Options, over the lobby; Back returns to it. The host's room takes on what
     // changed there (the Doom 1 look and music go into the room's game)
     options: () => app.menu.push({ ...S.options(), onBack: () => { if (net.isHost && net.room) pushGame(); return true; } }),
@@ -401,19 +472,25 @@ export function onlineScreens(app, S) {
     app.menu.push(lobby);
   }
 
-  ui.host = async (d) => {
+  ui.host = async (d, kind = 'online') => {
     if (d.access === 'password' && !d.password) return setStatus('Set a password, or choose another privacy.');
     ui.draft = { ...ui.draft, name: d.name, access: d.access, readyUp: d.readyUp !== false };
     saveDraft(ui.draft);
     setStatus('Making the room...');
     try {
       const game = await finishGame(ui.draft.game);
+      if (kind === 'online') net.useServer?.(null);
+      else {
+        await startHosting(kind, d.name);
+        net.useServer?.(linkRoot('self'));
+      }
       const code = await net.create({ name: d.name, access: d.access, password: d.password || undefined, game, botQuota: ui.draft.botQuota, readyUp: d.readyUp !== false });
       ui.password = d.password;
       ui.access = d.access;
       await net.join(code, await who(d.password, game));
       entered();
     } catch (e) {
+      if (kind !== 'online') endLocal();
       setStatus(why(e.message));
     }
   };
@@ -436,6 +513,7 @@ export function onlineScreens(app, S) {
         return;
       }
       ui.access = null;
+      localScan?.leaving(net.local ? net.root : null);
       await net.join(code, await who(password, info.game));
       entered();
     } catch (e) {
@@ -512,6 +590,7 @@ export function onlineScreens(app, S) {
   ui.leave = () => {
     session.end();
     net.leave();
+    endLocal();
     showAddress(null);
     dropTemporary();
     ui.customOk = null;
@@ -527,7 +606,7 @@ export function onlineScreens(app, S) {
   // The address bar shows the room's link (?join=CODE) while this page is in a room, so the
   // address itself can be shared; gone again when it leaves. Not in the apps (no address bar).
   function showAddress(code) {
-    if (!/^https?:$/.test(location.protocol) || window.Capacitor?.isNativePlatform?.() || window.sharedoomApp) return;
+    if (!/^https?:$/.test(location.protocol) || window.Capacitor?.isNativePlatform?.() || window.sharedoomApp || (code && net.local)) return;
     const params = new URLSearchParams(location.search);
     if (code) params.set('join', code);
     else params.delete('join');
@@ -594,6 +673,7 @@ export function onlineScreens(app, S) {
 
   function roomClosed(reason) {
     showAddress(null);
+    endLocal();
     session.end();
     dropTemporary();
     ui.customOk = null;

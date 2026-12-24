@@ -258,8 +258,10 @@ export function lobbyScreen(L) {
   function roomItems(room) {
     const g = shown();
     const extra = (g.wads || []).filter((w) => !w.episode);
+    // (a local game: found on the network or nearby, never by code)
+    const localName = L.local?.();
     return [
-      {
+      localName ? { type: 'para', text: `${localName} game`, color: 'gold', center: true } : {
         type: 'custom', cls: 'code-row',
         render: ({ t, S }) => {
           const d = document.createElement('div');
@@ -270,7 +272,7 @@ export function lobbyScreen(L) {
         },
       },
       // (a row box: the code centred, Copy link and WADs... side by side; the privacy beside the title)
-      { type: 'action', label: ui.copied ? 'Link copied' : 'Copy link', run: () => L.copyLink() },
+      ...(localName ? [] : [{ type: 'action', label: ui.copied ? 'Link copied' : 'Copy link', run: () => L.copyLink() }]),
       ...(net.isHost ? [{ type: 'action', label: 'WADs...', run: () => L.openWads() }] : []),
       // the room's WADs; the host takes one out with its minus button
       ...(extra.length && net.isHost
@@ -311,7 +313,7 @@ export function lobbyScreen(L) {
       else items.push({ ...it, readonly: ro });
     }
     items.push({ type: 'heading', label: 'Room', left: true });
-    items.push(dd('Privacy', ACCESS, () => (host ? ui.access || room.access : room.access), (v) => L.setAccess(v)));
+    items.push(dd('Privacy', L.local?.() ? ACCESS.filter(([a]) => a !== 'invite') : ACCESS, () => (host ? ui.access || room.access : room.access), (v) => L.setAccess(v)));
     if (host && (ui.access || room.access) === 'password') {
       items.push({ type: 'text', label: 'Password', max: 16, get: () => ui.password || '', set: (v) => { ui.password = v; L.setAccess('password', v); } });
     }
